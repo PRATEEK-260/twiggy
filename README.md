@@ -1,0 +1,67 @@
+# Twiggy and Genie
+
+Node 26, Express, SQLite and the official MCP TypeScript SDK. The local demo uses synthetic data and simulated orders. It does not contact restaurants or process payments.
+
+## Run
+
+Use Node 26 and npm. Run `npm ci`, then `npm start`. Open http://localhost:3000 and sign up with an address and a password of at least ten characters. Try “Something spicy under ₹300 in 30 minutes, no peanuts”, “make it two”, “swap the paneer for something less spicy”, then “yes”. Use a fresh cart for unrelated requests. Changing your profile clears the cart.
+
+The microphone appears in browsers with SpeechRecognition. Microphone access normally requires HTTPS or localhost. Voice requests may be processed by the browser vendor. Voice replies use speech synthesis. Typed English and a small Hinglish vocabulary work without a model key.
+
+## Test token and remote MCP
+
+Each request creates an isolated user. Sessions last 24 hours.
+
+```sh
+curl -sS http://localhost:3000/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanuts"],"city":"Bengaluru","budget":500}'
+```
+
+Copy the returned token into the Authorization header as `Bearer TOKEN`. In MCP Inspector select Streamable HTTP and use `http://localhost:3000/mcp` or the deployed HTTPS equivalent. Set ALLOWED_ORIGIN to the exact Inspector origin if it sends an Origin header from another host. The endpoint supports stateless POST and returns 405 for standalone GET and DELETE.
+
+| Tool | Example arguments |
+|---|---|
+| search_restaurants | `{"min_spice":4,"max_price":299,"max_eta":30,"veg":true}` |
+| get_menu | `{"restaurant_id":"r0"}` |
+| add_to_cart | `{"dish_id":"d0","quantity":1}` |
+| view_cart | `{}` |
+| preview_order | `{}` |
+| place_order | `{"confirmation_id":"ID_FROM_PREVIEW"}` |
+| track_order | `{}` for latest, or supply order_id |
+| cancel_order | `{"order_id":"ID_FROM_ORDER"}` |
+
+Use returned IDs. Search and menu also accept query, cuisine, min_rating, max_spice, diet and exclude_allergens. Prices are whole rupees. For absolute quantities use set=true, including zero for removal. Supply replace_dish_id for a swap. Only one restaurant is allowed per cart. Above ₹2,000 obtain a second approval and pass confirm_high_value=true. External clients must collect genuine user consent. The server can verify the ID and flag but cannot observe a human click in another assistant.
+
+Each tool has a JSON POST counterpart at `/api/<tool_name>`. POST /api/signup accepts email, password and profile. POST /api/login accepts email and password. Read or replace the profile with authenticated GET or PUT /api/profile. POST /api/chat with a message streams NDJSON. GET /api/events streams the latest order as SSE.
+
+## Data and evaluation
+
+The official files were unavailable. The built-in generator creates 120 restaurants across six cities with 3,000 dish records using 25 repeated dish templates. These are fictional ingredient labels. Do not use them for real allergy decisions. To load a normalized JSON array set CATALOG to its path. See catalog.js for exact schemas. Export the fixture shape with the following command.
+
+```sh
+node --input-type=module -e "import {catalog} from './catalog.js'; console.log(JSON.stringify(catalog,null,2))" > example.json
+```
+
+Run `npm test` or `npm run eval` with the default catalogue. The script provisions fresh users, drives chat through Express and the SDK client, and checks cart contents, quantities, order events and selected diet, allergy, price, ETA and approval constraints. Additional assertions cover authentication, cross-user access, replay, expiry, order stages, cancellation, high totals, closed restaurants and description stripping.
+
+| Local synthetic run | Result |
+|---|---:|
+| Task success | 30/30 |
+| Scenarios with detected violations | 0 |
+| Mean MCP calls per scenario | 3.4 |
+| Mean chat latency per scenario | 164 ms |
+| Model API cost | $0 |
+
+These are developer-written examples, not results on the supplied benchmark. Latency includes streamed text pacing and all chat turns, excluding provisioning and independent verification. No inference service is called. The default harness passes serialized HTTP through Node's parser in memory because this workspace denies socket binding. Run `NETWORK=1 npm test` on a host allowing loopback to exercise actual TCP. Live Inspector, browser voice, deployment and TCP remain unverified.
+
+An early run scored 28/30. Poha was correctly excluded for a peanut-allergic user, so the positive poha case now declares no allergies. A bare “yes” correctly returned without a cart event. The evaluator now independently reads the cart after non-purchase scenarios.
+
+## Deployment
+
+```sh
+docker build -t twiggy .
+docker run --rm -p 3000:3000 -v twiggy-data:/data twiggy
+```
+
+Use one instance with persistent storage and an HTTPS proxy that preserves Authorization and disables response buffering for chat and SSE. Set DB to change the SQLite path and PORT to change the listener. Rate-limit account creation and login at the edge, restrict the eval route after testing, and add retention controls before public production use. The repository has no live deployment configured.

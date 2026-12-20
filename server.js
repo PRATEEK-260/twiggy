@@ -1,0 +1,150 @@
+import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import express from 'express';
+import {createHash, randomUUID, scrypt, timingSafeEqual} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {promisify} from 'node:util';
+import {z} from 'zod';
+
+import {check, profile, run, specs} from './commerce.js';
+import {chat} from './genie.js';
+
+const db = new DatabaseSync(process.env.DB || 'twiggy.sqlite');
+db.exec(
+    'CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,password BLOB,state TEXT);CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid TEXT,expires INTEGER)');
+const sql = s => db.prepare(s);
+const digest = t => createHash('sha256').update(t).digest('hex');
+const app = express();
+app.use(express.json({limit: '16kb'}), express.static('public'));
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.headers.origin &&
+      !['http://' + req.headers.host, 'https://' + req.headers.host, process.env.ALLOWED_ORIGIN]
+           .includes(req.headers.origin))
+    return res.sendStatus(403);
+  next();
+});
+app.post(['/api/eval/token', '/api/signup', '/api/login'], async (req, res) => {
+  const evalMode = req.path.endsWith('token');
+  const email = evalMode ? null : z.email().parse(req.body.email).toLowerCase();
+  const password = evalMode ? null : z.string().min(10).max(256).parse(req.body.password);
+  let id = randomUUID();
+  if (req.path.endsWith('login')) {
+    const row = sql('SELECT id,password FROM users WHERE email=?').get(email);
+    const key = await promisify(scrypt)(password, row?.id || id, 64);
+    check(row && timingSafeEqual(key, row.password), 'Invalid credentials');
+    id = row.id;
+  } else {
+    const state = {
+      profile: profile.parse(evalMode ? req.body : req.body.profile),
+      cart: [],
+      orders: []
+    };
+    const hash = evalMode ? null : await promisify(scrypt)(password, id, 64);
+    check(
+        sql('INSERT OR IGNORE INTO users VALUES(?,?,?,?)')
+            .run(id, email, hash, JSON.stringify(state))
+            .changes,
+        'Account already exists');
+  }
+  const token = randomUUID() + randomUUID();
+  sql('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), id, Date.now() + 86400000);
+  res.json({token});
+});
+app.use((req, res, next) => {
+  const auth = req.headers.authorization || '';
+  const session = auth.startsWith('Bearer ') &&
+      sql('SELECT uid FROM sessions WHERE hash=? AND expires>?')
+          .get(digest(auth.slice(7)), Date.now());
+  if (!session) return res.status(401).json({error: 'Bearer token required'});
+  req.uid = session.uid;
+  next();
+});
+function state(id, fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const u = JSON.parse(sql('SELECT state FROM users WHERE id=?').get(id).state);
+    const result = fn(u);
+    sql('UPDATE users SET state=? WHERE id=?').run(JSON.stringify(u), id);
+    db.exec('COMMIT');
+    return result;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+function execute(req, name, args) {
+  return state(req.uid, u => specs[name][2].parse(run(u, name, args)));
+}
+app.get('/api/profile', (req, res) => res.json(state(req.uid, u => u.profile)));
+app.put('/api/profile', (req, res) => res.json(state(req.uid, u => {
+  u.cart = [];
+  u.pending = u.preview = null;
+  u.filters = {};
+  return u.profile = profile.parse(req.body);
+})));
+for (const name of Object.keys(specs))
+  app.post('/api/' + name, (req, res) => res.json(execute(req, name, req.body)));
+app.post('/mcp', async (req, res) => {
+  const server = new McpServer({name: 'twiggy', version: '1.0.0'});
+  for (const [name, [description, inputSchema, out]] of Object.entries(specs)) {
+    server.registerTool(
+        name, {description, inputSchema: z.strictObject(inputSchema), outputSchema: out},
+        async (args) => {
+          const data = execute(req, name, args);
+          return {structuredContent: data, content: [{type: 'text', text: JSON.stringify(data)}]};
+        });
+  }
+  const transport =
+      new StreamableHTTPServerTransport({sessionIdGenerator: undefined, enableJsonResponse: true});
+  res.on('close', () => server.close());
+  await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+});
+app.all('/mcp', (req, res) => res.sendStatus(405));
+const busy = new Set();
+app.post('/api/chat', async (req, res) => {
+  const message = z.string().trim().min(1).max(500).parse(req.body.message);
+  check(!busy.has(req.uid), 'Wait for the previous turn');
+  busy.add(req.uid);
+  res.type('application/x-ndjson');
+  const send = data => res.write(JSON.stringify(data) + '\n');
+  try {
+    const answer = await chat(
+        message, req.headers.authorization, req.socket.localPort, fn => state(req.uid, fn), send);
+    for (const token of answer.match(/\S+\s*/g) || []) {
+      send({token});
+      await new Promise(r => setTimeout(r, 8));
+    }
+  } catch (e) {
+    send({token: e.message});
+  } finally {
+    busy.delete(req.uid);
+    res.end();
+  }
+});
+app.get('/api/events', (req, res) => {
+  res.type('text/event-stream');
+  res.flushHeaders();
+  let last = '';
+  const timer = setInterval(() => {
+    try {
+      const o = execute(req, 'track_order', {});
+      if (o.status !== last) res.write('data: ' + JSON.stringify(o) + '\n\n');
+      last = o.status;
+      if (['CANCELLED', 'DELIVERED'].includes(last)) res.end();
+    } catch {
+      res.end();
+    }
+  }, 1000);
+  res.on('close', () => clearInterval(timer));
+});
+app.use(
+    (e, req, res, next) => res.status(400).json(
+        {error: e instanceof z.ZodError ? 'Check the submitted fields' : e.message}));
+export {app};
+if (process.env.IN_PROCESS !== '1') {
+  const listener = app.listen(
+      Number(process.env.PORT ?? 3000),
+      () => console.log('Twiggy listening', listener.address().port));
+}
