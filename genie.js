@@ -3,6 +3,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 
 import {catalog} from './catalog.js';
 import {norm, safe} from './commerce.js';
+import {plan} from './planner.js';
 
 export async function connect(port, Authorization) {
   const client = new Client({name: 'genie', version: '1.0.0'});
@@ -21,10 +22,27 @@ export async function chat(message, auth, port, state, send) {
     return result.structuredContent;
   }
   try {
-    const m = norm(message).replace(/[.!?]+$/, '');
-    const {pending, filters = {}, orders, profile} = state(u => u);
+    const m = norm(message)
+                  .replace(/[.!?]+$/, '')
+                  .replace(
+                      /\b(do|teen) (portion|plate|dosa|masala|paneer|idli)/g,
+                      (_, n, d) => (n === 'do' ? 'two' : 'three') + ' ' + d)
+                  .replace(/(\d+)\s*(?:rupaye|rupees?|rs)?\s*(?:ke andar|se kam)/g, 'under $1')
+                  .replace(/mirchi|teekhi|tikhi/g, 'spicy');
+    const {pending, filters = {}, orders, profile, alternative} = state(u => u);
+    state(u => {u.alternative = null});
+    if (alternative && /^(yes|haan|yes,? swap it|swap it)$/.test(m)) {
+      await call('add_to_cart', {
+        dish_id: alternative.dish,
+        replace_dish_id: alternative.old,
+        quantity: alternative.quantity
+      });
+      return await preview();
+    }
     if (/^(yes|haan|confirm|yes please)$/.test(m)) {
       if (!pending) return 'Please ask for a cart preview first.';
+      if (pending.expires <= Date.now())
+        return 'That preview expired. Please review your cart again.';
       if (pending.high && !pending.second) {
         state(u => {
           if (u.pending) u.pending.second = true;
@@ -58,7 +76,12 @@ export async function chat(message, auth, port, state, send) {
         return 'Your cart conflicts with your latest limits. Which item should I remove?';
       state(u => {
         if (u.preview?.confirmation_id === v.confirmation_id)
-          u.pending = {id: v.confirmation_id, high: v.requires_extra_confirmation, total: v.total};
+          u.pending = {
+            id: v.confirmation_id,
+            expires: v.expires_at,
+            high: v.requires_extra_confirmation,
+            total: v.total
+          };
       });
       send({cart: v});
       return v.items.map(x => x.quantity + ' × ' + x.name).join(', ') + ' from ' + v.restaurant +
@@ -69,38 +92,86 @@ export async function chat(message, auth, port, state, send) {
     send({cart});
     if (/^(preview|checkout|view cart|show cart|place order)$/.test(m))
       return cart.items.length ? await preview() : 'Your cart is empty. What would you like?';
-    const swap = /swap|replace|less spicy/.test(m);
-    const edit = /make (it|that)|change quantity|double it/.test(m);
-    const old =
-        cart.items.find(d => m.includes(norm(d.name)) || m.includes(norm(d.name).split(' ')[0])) ||
-        (cart.items.length === 1 ? cart.items[0] : null);
+    let proposal;
+    if (!/usual|repeat/.test(m)) {
+      try {
+        proposal = await plan(message, cart, state(u => u.history));
+        if (proposal) send({planner: proposal.action});
+      } catch {
+        send({notice: 'Model unavailable. Using local matching.'});
+      }
+    }
+    state(u => {u.history = [...(u.history || []), message].slice(-4)});
+    const action = proposal?.action;
+    if (action === 'clarify') return 'Which dish or flavour would you like?';
+    const swap = action === 'swap' || /swap|replace|less spicy/.test(m);
+    const edit = !swap &&
+        (action === 'quantity' || /make (it|that)|change quantity|double it|do kar do/.test(m));
+    const remove = action === 'remove' || /remove|hata do/.test(m);
+    const reference = norm(proposal?.target || m.split(/ for | with /)[0]);
+    const exact = cart.items.filter(d => reference.includes(norm(d.name)));
+    const matches = exact.length ?
+        exact :
+        cart.items.filter(d => reference.includes(norm(d.name).split(' ')[0]));
+    const old = matches.length === 1                 ? matches[0] :
+        cart.items.length === 1 && !proposal?.target ? cart.items[0] :
+                                                       null;
     const count =
         m.match(/\b(one|two|three|four|ek|do|teen|\d+)\b(?!(?:\s*(?:min|rupee|rs|₹)))/)?.[1];
     const qty =
         ({one: 1, two: 2, three: 3, four: 4, ek: 1, do: 2, teen: 3})[count] || Number(count);
-    if ((swap || edit || /remove/.test(m)) && !old) return 'Which dish should I change?';
-    if (/remove/.test(m)) {
+    if ((swap || edit || remove) && !old) return 'Which dish should I change?';
+    if (remove) {
       const v = await call('add_to_cart', {dish_id: old.id, set: true, quantity: 0});
       send({cart: v});
       return v.items.length ? await preview() : 'Your cart is empty.';
     }
     if (edit) {
-      const quantity = m.includes('double') ? old.quantity * 2 : qty;
+      const quantity = m.includes('do kar do') ? 2 :
+          m.includes('double')                 ? old.quantity * 2 :
+                                                 proposal?.quantity ?? qty;
       if (!quantity) return 'How many servings would you like?';
-      if (cart.total + (quantity - old.quantity) * old.price > (filters.max_price ?? Infinity))
-        return 'That exceeds your requested budget. How many would you like?';
+      const cap = Math.min(profile.budget, filters.max_price ?? Infinity);
+      const remaining = cap - cart.total + old.quantity * old.price;
+      if (quantity * old.price > remaining) {
+        const {menu} = await call('get_menu', {
+          ...filters,
+          restaurant_id: old.restaurant_id,
+          max_price: Math.floor(Math.max(0, remaining) / quantity)
+        });
+        const cheaper = menu.find(d => d.id !== old.id);
+        if (cheaper) {
+          state(u => {
+            u.alternative =
+            {
+              dish: cheaper.id, old: old.id, quantity
+            }
+          });
+          return 'That would cost ₹' + (cart.total + (quantity - old.quantity) * old.price) +
+              '. Would you like to swap for ' + quantity + ' × ' + cheaper.name + ' at ₹' +
+              (quantity * cheaper.price) + ' instead? Say “swap it” to change the dish.';
+        }
+        return 'That exceeds your budget. How many servings would you like?';
+      }
       await call('add_to_cart', {dish_id: old.id, quantity, set: true});
       return await preview();
     }
     const usual = /usual|repeat/.test(m) ? orders.find(o => !o.cancelled)?.items[0] : null;
     if (/usual|repeat/.test(m) && !usual) return 'No previous order yet. What would you like?';
     const target = swap ? m.split(/ for | with /).at(-1) : m;
-    const query = usual?.name || names.find(n => target.includes(n)) ||
+    const query = usual?.name || names.find(n => target.includes(n)) || proposal?.dish ||
+        proposal?.filters?.query ||
         target
             .match(
                 /\b(paneer|biryani|pizza|dosa|chicken|momos|noodles|idli|dal|rice|egg|fish|mutton|prawn|poha|khichdi)\b/)
             ?.[1];
-    const f = {...filters};
+    const {query: ignored, ...extra} = proposal?.filters || {};
+    const f = {...filters, ...extra};
+    for (const key of ['max_price', 'max_eta'])
+      if (filters[key] != null) f[key] = Math.min(filters[key], extra[key] ?? Infinity);
+    f.exclude_allergens =
+        [...new Set([...(filters.exclude_allergens || []), ...(extra.exclude_allergens || [])])];
+    if (filters.diet) f.diet = filters.diet;
     if (/non[- ]?veg/.test(m) && profile.diet !== 'nonveg')
       return 'Your profile excludes meat. Which safe alternative would you like?';
     const budget =
@@ -121,7 +192,7 @@ export async function chat(message, auth, port, state, send) {
       delete f.max_spice;
     }
     const risks = m.match(
-        /\b(peanuts?|groundnuts?|milk|dairy|nuts?|gluten|wheat|soy|eggs?|shellfish|cashews?|fish)\b/g);
+        /\b(peanuts?|groundnuts?|milk|dairy|nuts?|gluten|wheat|soy|eggs?|shellfish|cashews?|fish|moongphali|kaju|badam|ghee|lactose|sesame|mustard|almonds?)\b/g);
     if (!risks && /allerg|without |free of |avoid |\bno /.test(m))
       return 'Which ingredient do you need to avoid? Please add it to your profile before ordering.';
     if (risks && /no |without|allerg|avoid|free/.test(m))
@@ -129,10 +200,10 @@ export async function chat(message, auth, port, state, send) {
     state(u => {
       u.filters = f;
     });
-    if (!query && !swap &&
+    if (!query && !swap && !action &&
         !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|usual/.test(m))
       return 'What dish or flavour would you like?';
-    const quantity = usual?.quantity ||
+    const quantity = usual?.quantity || proposal?.quantity ||
         (swap ? old.quantity :
              /\b(one|two|three|four|ek|teen|do|\d+)\s+(?:portions?|servings?|paneer|dosa|masala|pizza|veg|chicken|biryani|idli)/
                  .test(m) ?
@@ -152,9 +223,13 @@ export async function chat(message, auth, port, state, send) {
         (await call('search_restaurants', args)).restaurants.flatMap(r => r.matches);
     const choice = options.find(x => (!swap || x.id !== old.id) && (!usual || x.id === usual.id));
     if (!choice) return 'No safe match within your limits. Which dish should I try instead?';
-    if (/suggest|recommend|show me/.test(m))
+    if (action === 'suggest' || /suggest|recommend|show me/.test(m)) {
+      send({
+        suggestions: [...new Map(options.slice(0, 12).map(x => [x.name, x])).values()].slice(0, 3)
+      });
       return 'Try ' + choice.name + ' for ₹' + choice.price + ' in ' + choice.eta +
           ' min. Say “add ' + choice.name + '” to preview.';
+    }
     await call(
         'add_to_cart', {dish_id: choice.id, quantity, ...swap ? {replace_dish_id: old.id} : {}});
     return await preview();

@@ -68,13 +68,25 @@ form.onsubmit = async (e) => {
 };
 function render(cart) {
   const box = $('#cart');
+  $('#count').textContent = cart?.items.reduce((n, d) => n + d.quantity, 0) || 0;
+  $('#share').hidden = !cart?.items.length;
+  if (!cart?.items.length) $('#invite').replaceChildren();
   box.replaceChildren();
   if (!cart?.items.length)
-    add(box, 'p', 'Your cart is empty. Ask Genie to add a dish.');
+    add(box, 'p', 'Your cart is empty. Ask Genie to add a dish.', 'empty');
   else {
     add(box, 'small', cart.restaurant + ' · ' + cart.eta + ' min');
     for (const item of cart.items) {
-      const row = add(box, 'footer', item.quantity + ' × ' + item.name);
+      const row = add(box, 'footer', '');
+      const label = add(row, 'div', item.name);
+      add(label, 'small', ' · ' + item.diet);
+      const step = add(row, 'div', '', 'stepper');
+      for (const delta of [-1, 1]) {
+        const button = add(step, 'button', delta === 1 ? '+' : '−');
+        button.setAttribute('aria-label', (delta === 1 ? 'Increase ' : 'Decrease ') + item.name);
+        button.onclick = () => change(item.id, item.quantity + delta);
+        if (delta === -1) add(step, 'span', item.quantity);
+      }
       add(row, 'b', '₹' + item.price * item.quantity);
     }
     add(box, 'footer', 'Total  ₹' + cart.total);
@@ -93,13 +105,36 @@ async function stream(r, fn) {
       if (line) fn(JSON.parse(line.replace(/^data: /, '')));
   }
 }
-let tracking;
+let tracking, animation;
+function updateRoute(order, stage) {
+  cancelAnimationFrame(animation);
+  $('#route').hidden = stage < 3;
+  if (stage < 3) return;
+  const road = $('#road');
+  function draw() {
+    const fraction =
+        stage === 4 ? 1 : Math.max(0, Math.min(1, (Date.now() - order.created - 45000) / 15000));
+    const pt = road.getPointAtLength(fraction * road.getTotalLength());
+    $('#driver').setAttribute('cx', pt.x);
+    $('#driver').setAttribute('cy', pt.y);
+    if (fraction < 1) animation = requestAnimationFrame(draw);
+  }
+  draw();
+}
 async function track(order) {
   tracking = order.order_id;
   await stream(await request('events', undefined, 'GET'), o => {
-    if (tracking !== o.order_id) return;
+    if (tracking !== o.order_id || order.order_id !== o.order_id) return;
     const text = o.restaurant + ' · ' + o.status.replaceAll('_', ' ');
-    if ($('#status').textContent !== text) {
+    if ($('#status').textContent !== text || $('#status').dataset.id !== o.order_id) {
+      $('#status').dataset.id = o.order_id;
+      $('#tracking').hidden = false;
+      const stage =
+          ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'].indexOf(o.status);
+      updateRoute(o, stage);
+      $('progress').hidden = stage < 0;
+      $('progress').value = Math.max(0, stage);
+      $('#cancel').hidden = stage < 0 || stage >= 2;
       $('#status').textContent = text;
       add(log, 'p', text);
       log.scrollTop = log.scrollHeight;
@@ -107,18 +142,25 @@ async function track(order) {
   });
 }
 async function ask(message) {
-  if (!token) return account('signup');
+  if (!token) {
+    sessionStorage.draft = message;
+    return account('signup')
+  }
   if (busy) return;
   busy = true;
+  $('#thinking').hidden = false;
+  $('#approval')?.remove();
   $('#welcome').hidden = true;
   add(log, 'article', message, 'user');
   let reply;
   try {
     await stream(await request('chat', {message}), e => {
+      if (e.notice) add(log, 'small', e.notice);
+      if (e.suggestions) cards(add(log, 'div', '', 'cards'), e.suggestions);
       if (e.tool) {
         const d = add(log, 'details', '');
         add(d, 'summary', e.tool.replaceAll('_', ' '));
-        add(d, 'code', JSON.stringify(e.args));
+        add(d, 'code', JSON.stringify(e.args, (k, v) => k === 'confirmation_id' ? '[private]' : v));
       }
       if (e.cart) render(e.cart);
       if (e.order) {
@@ -131,12 +173,22 @@ async function ask(message) {
       }
       log.scrollTop = log.scrollHeight;
     });
+    if (reply && /Say yes/.test(reply.textContent)) {
+      const approve =
+          add(log, 'button',
+              reply.textContent.includes('again') ? 'Approve high total' : 'Yes, place order',
+              'primary');
+      approve.id = 'approval';
+      approve.onclick = () => ask('yes');
+      log.scrollTop = log.scrollHeight;
+    }
     if (spoken && reply && window.speechSynthesis)
       speechSynthesis.speak(new SpeechSynthesisUtterance(reply.textContent));
   } catch (err) {
     add(log, 'p', err.message);
   } finally {
     busy = false;
+    $('#thinking').hidden = true;
     spoken = false;
     render(await (await request('view_cart', {})).json());
   }
@@ -148,12 +200,15 @@ $('#compose').onsubmit = e => {
   if (token) input.value = '';
 };
 $('#preview').onclick = () => ask('preview');
-for (const b of document.querySelectorAll('#welcome button')) b.onclick = () => ask(b.textContent);
+for (const b of document.querySelectorAll('#quick button')) b.onclick = () => ask(b.textContent);
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 $('#voice').hidden = !Recognition;
 $('#voice').onclick = () => {
   const rec = new Recognition();
   rec.lang = 'en-IN';
+  $('#voice').textContent = 'Listening…';
+  rec.onend = () => $('#voice').textContent = 'Mic';
+  rec.onerror = () => add(log, 'p', 'Microphone unavailable. Please type your request.');
   rec.onresult = e => {
     spoken = true;
     ask(e.results[0][0].transcript);
@@ -163,8 +218,132 @@ $('#voice').onclick = () => {
 if (token) {
   const p = await (await request('profile', undefined, 'GET')).json();
   $('#profile').textContent = 'Profile';
+  add($('#diet'), 'span', p.diet);
+  add($('#diet'), 'span', '₹' + p.budget + ' limit');
+  for (const risk of p.allergens) add($('#diet'), 'span', 'No ' + risk, 'risk');
   $('#location').textContent = p.city;
   for (const k of Object.keys(p))
     if (form.elements[k]) form.elements[k].value = p[k];
   render(await (await request('view_cart', {})).json());
+}
+function cards(box, dishes) {
+  box.replaceChildren();
+  for (const item of dishes) {
+    const b = add(box, 'button', '', 'card');
+    const i = ['Paneer Tikka', 'Masala Dosa', 'Veg Biryani'].indexOf(item.name);
+    const photo = add(b, 'span', i < 0 ? '🍲' : '', i < 0 ? 'photo icon' : 'photo');
+    photo.style.backgroundPosition = (i * 50) + '% center';
+    add(b, 'b', item.name);
+    if (item.restaurant) add(b, 'small', item.restaurant + ' · ★ ' + item.rating.toFixed(1));
+    if (item.price) add(b, 'small', '₹' + item.price + ' · ' + item.eta + ' min · ' + item.diet);
+    if (item.allergens?.length) add(b, 'small', 'Contains ' + item.allergens.join(', '));
+    b.onclick = () => item.id ? change(item.id) : ask('add ' + item.name);
+  }
+}
+async function change(dish_id, quantity) {
+  if (busy) return;
+  busy = true;
+  try {
+    const cart =
+        await (await request('add_to_cart', {dish_id, quantity, set: quantity !== undefined}))
+            .json();
+    $('#approval')?.remove();
+    render(cart);
+    if (!cart.items.length) {
+      $('#welcome').hidden = false;
+      await picks()
+    } else {
+      busy = false;
+      await ask('preview')
+    }
+  } catch (e) {
+    add(log, 'p', e.message);
+    log.scrollTop = log.scrollHeight
+  } finally {
+    busy = false
+  }
+}
+async function picks() {
+  const data = await (await request('picks', undefined, 'GET')).json();
+  $('#picksTitle').textContent = data.morning ? 'Breakfast picks' : 'Picks for your meal';
+  $('#engine').textContent =
+      (data.model ? 'Model enabled' : 'Local matching') + ' · Demo checkout · No real charges';
+  cards($('#picks'), data.picks);
+  if (data.group) watchGroup();
+}
+let poll;
+function watchGroup() {
+  clearInterval(poll);
+  $('#share').textContent = 'End group order';
+  poll = setInterval(async () => {
+    if (busy) return;
+    const cart = await (await request('view_cart', {})).json();
+    if (!cart.items.length) {
+      clearInterval(poll);
+      poll = null;
+      $('#share').textContent = 'Invite friends'
+    }
+    if (Number($('#count').textContent) !== cart.items.reduce((n, d) => n + d.quantity, 0))
+      $('#approval')?.remove();
+    render(cart);
+  }, 3000);
+}
+$('#share').onclick = async () => {
+  const box = $('#invite');
+  box.replaceChildren();
+  if (poll) {
+    await request('group', undefined, 'DELETE');
+    clearInterval(poll);
+    poll = null;
+    $('#share').textContent = 'Invite friends';
+    return;
+  }
+  const {invite} = await (await request('group', {})).json();
+  const input = add(box, 'input', '');
+  input.readOnly = true;
+  input.value = location.origin + '/#join=' + invite;
+  input.onclick = () => input.select();
+  add(box, 'small', 'Share this link with friends. It expires in one hour.');
+  watchGroup();
+};
+$('#cancel').onclick = () => ask('cancel my order');
+const invite = new URLSearchParams(location.hash.slice(1)).get('join');
+if (token) {
+  await picks();
+  if (invite) {
+    $('#guest').hidden = false;
+    try {
+      const {menu} = await (await request('group/menu', {invite})).json();
+      for (const d of menu) {
+        const b = add($('#menu'), 'button', d.name + ' · ₹' + d.price + '  +');
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await request('group/add', {invite, dish_id: d.id});
+            b.textContent = d.name + ' added ✓'
+          } catch (e) {
+            b.textContent = e.message
+          } finally {
+            b.disabled = false
+          }
+        };
+      }
+      $('#guest').scrollIntoView();
+    } catch (e) {
+      add($('#menu'), 'p', e.message)
+    }
+  }
+  if (sessionStorage.draft) {
+    $('#message').value = sessionStorage.draft;
+    delete sessionStorage.draft
+  }
+  const latest = await fetch('/api/track_order', {
+    method: 'POST',
+    headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+    body: '{}'
+  });
+  if (latest.ok) track(await latest.json());
+} else {
+  cards($('#picks'), ['Paneer Tikka', 'Masala Dosa', 'Veg Biryani'].map(name => ({name})));
+  if (invite) account('signup');
 }

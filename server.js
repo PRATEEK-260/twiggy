@@ -8,6 +8,7 @@ import {z} from 'zod';
 
 import {check, profile, run, specs} from './commerce.js';
 import {chat} from './genie.js';
+import {groups} from './groups.js';
 
 const db = new DatabaseSync(process.env.DB || 'twiggy.sqlite');
 db.exec(
@@ -76,10 +77,40 @@ function state(id, fn) {
 function execute(req, name, args) {
   return state(req.uid, u => specs[name][2].parse(run(u, name, args)));
 }
+groups(
+    app, state,
+    hash => sql('SELECT id FROM users WHERE json_extract(state,\'$.group.hash\')=?').get(hash)?.id,
+    digest);
+app.get('/api/picks', (req, res) => res.json(state(req.uid, u => {
+  const hour = Number(
+      new Intl.DateTimeFormat('en-GB', {hour: '2-digit', timeZone: 'Asia/Kolkata'}).format());
+  const morning = hour >= 5 && hour < 11;
+  const cart = run(u, 'view_cart', {});
+  const candidates =
+      run(u, 'search_restaurants', {
+        max_price: Math.max(0, u.profile.budget - cart.total)
+      }).restaurants.filter(r => !cart.items.length || r.id === cart.items[0].restaurant_id);
+  const dishes =
+      candidates.flatMap(r => r.matches.map(d => ({...d, restaurant: r.name, rating: r.rating})));
+  const preferred =
+      morning ? ['Masala Dosa', 'Idli', 'Poha'] : ['Paneer Tikka', 'Veg Biryani', 'Masala Dosa'];
+  const picks = [...new Set([...preferred, ...dishes.map(d => d.name)])]
+                    .map(n => dishes.find(d => d.name === n))
+                    .filter(Boolean)
+                    .slice(0, 3);
+  return {
+    picks,
+    morning,
+    model: Boolean(process.env.LLM_API_KEY && process.env.LLM_MODEL),
+    group: !!(u.group?.expires > Date.now())
+  };
+})));
 app.get('/api/profile', (req, res) => res.json(state(req.uid, u => u.profile)));
 app.put('/api/profile', (req, res) => res.json(state(req.uid, u => {
   u.cart = [];
-  u.pending = u.preview = null;
+  u.group = null;
+  u.history = [];
+  u.alternative = u.pending = u.preview = null;
   u.filters = {};
   return u.profile = profile.parse(req.body);
 })));
@@ -144,7 +175,12 @@ app.use(
         {error: e instanceof z.ZodError ? 'Check the submitted fields' : e.message}));
 export {app};
 if (process.env.IN_PROCESS !== '1') {
-  const listener = app.listen(
-      Number(process.env.PORT ?? 3000),
-      () => console.log('Twiggy listening', listener.address().port));
+  const listener = app.listen(Number(process.env.PORT ?? 3000), error => {
+    if (error) {
+      console.error('Cannot start Twiggy:', error.message);
+      process.exitCode = 1;
+      return
+    }
+    console.log('Twiggy listening', listener.address().port)
+  });
 }

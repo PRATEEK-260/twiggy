@@ -1,15 +1,31 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Genie · Twiggy</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#faf9f5;color:#242721;font:16px/1.5 system-ui}header,main,section,aside,form,footer{display:flex}header{height:76px;border-bottom:1px solid #dedfd5;padding:0 6%;align-items:center;gap:16px;background:white}strong{font-size:26px;letter-spacing:-1.6px;color:#cc421d}button,input,select{font:inherit;color:inherit;border:1px solid #dddcd5;background:white;border-radius:12px;padding:10px 14px;min-width:0}button{cursor:pointer;font-size:14px;font-weight:600}button:hover{border-color:#d65123}button:disabled{opacity:.5}#location{margin-left:auto}main{max-width:1240px;margin:auto;padding:32px;gap:24px;align-items:flex-start}section,aside,dialog{background:white;border:1px solid #e4e3dd;border-radius:24px;flex-direction:column;padding:28px}section{flex:1;height:calc(100dvh - 140px);min-width:0}aside{width:320px}h1{font:normal 46px/1.1 Georgia;letter-spacing:-2px;margin:18px 0}h2{font-size:20px;margin:0 0 14px}p,small,summary{color:#686c64}#log{overflow:auto;flex:1;padding:10px}#welcome{margin:6vh auto;max-width:560px}#welcome button{margin:4px 2px}.primary{background:#c8431c;border:none;color:white}form{gap:8px}#message{flex:1;border:none}#compose{padding:8px;border:1px solid #d8d9ce;border-radius:18px}article{margin:14px 0;max-width:86%;white-space:pre-wrap;overflow-wrap:anywhere}.user{margin-left:auto;background:#f8eee4;padding:12px 18px;border-radius:18px;width:fit-content}details{font-size:13px;overflow-wrap:anywhere}summary{cursor:pointer}footer{justify-content:space-between;align-items:center;border-top:1px solid #eee;padding:16px 0}dialog{max-width:min(420px,95vw)}dialog::backdrop{background:#17251866}#account{flex-direction:column}label{display:grid;gap:3px;font-size:14px}#mark{background:#ffdfbd;border-radius:50%;display:grid;place-items:center;width:68px;height:68px;color:#ac3812;font-size:36px}#status{color:#21603e;font-weight:600}#cart p{padding:20px 0}#notice{color:#a32c12}fieldset{display:grid;border:none;gap:8px;padding:0;margin:0}fieldset[hidden]{display:none}
-@media(max-width:760px){main{padding:10px;flex-direction:column;gap:10px}aside,section{width:100%;padding:14px}section{height:66dvh;flex:auto}header{padding:0 14px;height:60px;gap:8px}h1{font-size:34px}#welcome{margin:10px auto}#compose button{padding:8px}#message{width:60px}#location{font-size:12px}}
-</style>
-<header><strong>twiggy</strong> / Genie <small id="location"></small><button id="profile">Sign in</button></header>
-<main><section><div id="log" aria-live="polite"><div id="welcome"><div id="mark">✦</div><h1>What are you craving?</h1><p>Tell me your budget, dietary needs or how soon you want to eat.</p>
-<button>Something spicy under ₹300</button><button>Masala dosa in 30 minutes</button><button>My usual</button></div></div>
-<form id="compose"><input id="message" placeholder="Ask Genie…" required maxlength="500" autocomplete="off"><button type="button" id="voice" aria-label="Voice order">Mic</button><button class="primary">Send</button></form></section>
-<aside><h2>Your cart</h2><div id="cart"></div><button id="preview" class="primary">Review order</button><p id="status"></p><small>Demo checkout · No real charges</small></aside></main>
-<dialog><form id="account"><h2 id="title">Create your account</h2>
+<link rel="stylesheet" href="/style.css">
+<header><strong>twiggy</strong><span class="divider">Genie</span><small id="location"></small><button id="profile">Sign in</button></header>
+<main><section><div id="log" aria-live="polite">
+<div id="welcome"><div class="eyebrow"><span id="mark">✦</span> GENIE &nbsp; / &nbsp; YOUR FOOD ASSISTANT</div>
+<h1>What are you <em>craving?</em></h1>
+<p>Tell me your budget, dietary needs and how soon you want to eat.</p>
+<div id="quick"><button>Something spicy under ₹300</button><button>Masala dosa in 30 minutes</button><button>My usual</button></div>
+<div id="picksTitle">From the menu</div><div id="picks" class="cards"></div></div>
+</div>
+<div id="thinking" hidden>Genie is checking…</div>
+<form id="compose"><input id="message" placeholder="Ask Genie in English or Hinglish…" aria-label="Message Genie" required maxlength="500" autocomplete="off"><button type="button" id="voice" aria-label="Voice order">Mic</button><button class="primary">Send</button></form>
+<small id="engine">Demo checkout · No real charges</small></section>
+<aside><h2>Your cart <span id="count">0</span></h2><div id="diet"></div><div id="cart"></div>
+<button id="preview" class="primary">Review order</button>
+<button id="share" hidden>Invite friends</button><div id="invite"></div>
+<div id="tracking" hidden><h3>Order progress</h3><p id="status"></p><progress max="4" value="0"></progress><div id="route" hidden>
+<svg viewBox="0 0 300 130" role="img" aria-label="Simulated route from restaurant to your home">
+<rect width="300" height="130" rx="14" fill="#f1efe6"/>
+<path d="M0 30H300M0 95H300M70 0V130M160 0V130M245 0V130M0 68H300" fill="none" stroke="white" stroke-width="9"/>
+<path d="M12 40h43v42H12zM180 5h52v17h-52zM190 102h40v22h-40z" fill="#dbe5cf"/>
+<path id="road" d="M26 95H70V68H160V30H270" fill="none" stroke="#c74318" stroke-width="4" stroke-linejoin="round"/>
+<g font-family="system-ui" font-size="12" fill="#24331e"><text x="12" y="118">Kitchen</text><text x="246" y="18">Home</text></g>
+<circle cx="270" cy="30" r="5" fill="#273b25"/><circle id="driver" r="8" fill="#c74318" stroke="white" stroke-width="3"/>
+</svg><small>Simulated delivery route</small></div><button id="cancel">Cancel order</button></div>
+<div id="guest" hidden><h3>Friend’s group order</h3><p>Add one serving at a time. Your friend reviews and pays.</p><div id="menu"></div></div></aside></main>
+<dialog><form id="account" method="dialog"><h2 id="title">Create your account</h2>
 <fieldset id="credentials"><label>Email<input type="email" name="email" required></label><label>Password<input name="password" type="password" minlength="10" required></label></fieldset>
 <fieldset id="preferences"><label>Delivery address<input name="address" required></label><label>City<select name="city"><option>Bengaluru<option>Mumbai<option>Delhi<option>Pune<option>Hyderabad<option>Chennai</select></label><label>Diet<select name="diet"><option value="veg">Vegetarian<option value="jain">Jain<option value="eggetarian">Eggetarian<option value="nonveg">Non-vegetarian</select></label><label>Allergens, separated by commas<input name="allergens"></label><label>Budget in ₹<input type="number" name="budget" value="500" min="1" required></label></fieldset>
 <small id="notice"></small><button class="primary" id="save">Sign up</button><button type="button" id="toggle">Log in instead</button><button type="button" id="close">Close</button></form></dialog>

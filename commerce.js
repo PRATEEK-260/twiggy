@@ -73,6 +73,17 @@ export const norm = s => s.toLowerCase().replace(/[’']/g, '').trim();
 function aliases(a) {
   const k = norm(a).replace(/[-_ ]/g, '').replace(/s$/, '');
   return ({
+           moongphali: 'peanut',
+           mungfali: 'peanut',
+           arachis: 'peanut',
+           curd: 'milk',
+           paneer: 'milk',
+           ghee: 'milk',
+           butter: 'milk',
+           cheese: 'milk',
+           badam: 'almond',
+           kaju: 'cashew',
+           anda: 'egg',
            groundnut: 'peanut',
            dairy: 'milk',
            lactose: 'milk',
@@ -122,6 +133,16 @@ export function run(u, name, input) {
     });
     const total = lines.reduce((n, l) => n + l.price * l.quantity, 0);
     check(total <= p.budget, 'Over profile budget');
+    const f = u.filters || {};
+    if (name === 'add_to_cart' && a.quantity || name === 'preview_order' ||
+        name === 'place_order') {
+      check(total <= (f.max_price ?? Infinity), 'Over requested budget');
+      check(
+          lines.every(
+              d => d.eta <= (f.max_eta ?? Infinity) &&
+                  safe(d, {diet: f.diet || 'nonveg', allergens: f.exclude_allergens || []})),
+          'Cart conflicts with your meal preferences');
+    }
     check(new Set(lines.map(l => l.restaurant_id)).size <= 1, 'Choose one restaurant per cart');
     return {
       items: lines,
@@ -162,7 +183,13 @@ export function run(u, name, input) {
     check(quantity <= 99 && (quantity || a.set), 'Invalid quantity');
     u.cart = u.cart.filter(x => x !== old);
     if (quantity) u.cart.push({id: a.dish_id, quantity});
-    u.preview = u.pending = null;
+    u.alternative = u.preview = u.pending = null;
+    if (!u.cart.length) {
+      u.group = null;
+      u.filters = {};
+      u.history = []
+    }
+    if (u.group && items.get(u.cart[0]?.id)?.r.id !== u.group.restaurant) u.group = null;
     return view();
   }
   if (name === 'view_cart') return view();
@@ -175,7 +202,7 @@ export function run(u, name, input) {
       expires_at: Date.now() + 300000,
       requires_extra_confirmation: v.total > 2000
     };
-    u.pending = null;
+    u.pending = u.alternative = null;
     return u.preview;
   }
   if (name === 'place_order') {
@@ -185,9 +212,11 @@ export function run(u, name, input) {
             JSON.stringify(t.items) === JSON.stringify(v.items) && t.address === v.address,
         'Invalid or expired confirmation');
     check(!t.requires_extra_confirmation || a.confirm_high_value, 'Second approval required');
+    u.group = null;
+    u.history = [];
     u.orders.unshift({...v, created: Date.now(), order_id: randomUUID()});
     u.cart = [];
-    u.preview = u.pending = null;
+    u.alternative = u.preview = u.pending = null;
     u.filters = {};
   }
   const o = u.orders.find(x => !a.order_id || a.order_id === x.order_id);

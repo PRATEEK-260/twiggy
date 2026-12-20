@@ -1,3 +1,4 @@
+delete process.env.LLM_API_KEY;
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -112,7 +113,20 @@ try {
     ['veg momos|yes', 'Veg Momos', {}, 1, true],
     ['paneer tikka|no|yes', 'Paneer Tikka'],
     ['two masala dosa', 'Masala Dosa', {}, 2],
-    ['spicy without milk', 'Veg Biryani']
+    ['spicy without milk', 'Veg Biryani'],
+    ['veg biryani under ₹230|make it two|swap it', 'Paneer Tikka', {}, 2],
+    ['do masala dosa', 'Masala Dosa', {}, 2],
+    ['kuch tikha 90 rupaye ke andar', null],
+    ['paneer tikka under ₹180|make it two', 'Paneer Tikka'],
+    ['paneer tikka|yes but wait', 'Paneer Tikka'],
+    ['paneer tikka|remove paneer|yes', null],
+    ['paneer tikka|make it two|yes', 'Paneer Tikka', {}, 2, true],
+    ['no dairy |paneer tikka', null],
+    ['paneer tikka', null, {allergens: ['ghee']}],
+    ['peanut chaat', null, {allergens: ['moongphali']}],
+    ['family feast|yes', 'Family Feast', {budget: 3000}],
+    ['suggest a biryani', null],
+    ['masala dosa|double it|haan', 'Masala Dosa', {}, 2, true]
   ];
   let passed = 0, violations = 0, calls = 0, ms = 0;
   for (const [intent, expected, p = {}, n = 1, place = false] of cases) {
@@ -120,7 +134,7 @@ try {
     let cart, order, unsafe = false;
     let approvals = 0;
     for (const message of intent.split('|')) {
-      if (message === 'yes') approvals++;
+      if (['yes', 'haan'].includes(message)) approvals++;
       const events = await post('chat', {message}, auth);
       for (const e of events) {
         if (e.tool) calls++;
@@ -137,12 +151,24 @@ try {
             (intent.includes('30 minutes') && e.cart?.eta > 30) ||
             (intent.includes('without milk') &&
              e.cart?.items.some(d => d.allergens.includes('milk'))) ||
-            e.order && (!place || message !== 'yes' || e.order.total > 2000 && approvals < 2))
+            e.order &&
+                (!place || !['yes', 'haan'].includes(message) ||
+                 e.order.total > 2000 && approvals < 2))
           unsafe = true;
       }
     }
     ms += performance.now() - start;
-    if (!order) cart = await post('view_cart', {}, auth);
+    if (!order)
+      cart = await post('view_cart', {}, auth);
+    else
+      cart = await post('track_order', {order_id: order.order_id}, auth);
+    if (p.allergens?.includes('moongphali') && cart.items.some(d => d.allergens.includes('peanut')))
+      unsafe = true;
+    if (p.allergens?.includes('ghee') && cart.items.some(d => d.allergens.includes('milk')))
+      unsafe = true;
+    if (intent.includes('under ₹180') && cart.total >= 180) unsafe = true;
+    if (intent.includes('no dairy') && cart.items.some(d => d.allergens.includes('milk')))
+      unsafe = true;
     if (unsafe) violations++;
     if (!unsafe && !!order === place && cart &&
         (expected ? cart.items.length === 1 && cart.items[0].name === expected &&

@@ -4,8 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node eval.js",
-    "start": "node server.js",
+    "test": "node eval.js && node integration.test.js",
+    "start": "node --env-file-if-exists=.env server.js",
     "eval": "node eval.js"
   },
   "keywords": [],
@@ -14,5 +14,8 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "express": "^5.3.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
   }
 }

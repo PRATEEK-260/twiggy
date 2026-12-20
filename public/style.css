@@ -1,0 +1,77 @@
+*{box-sizing:border-box}
+:root{--ink:#222b21;--orange:#c74318;--line:#e9e5de;--muted:#696d63}
+body{margin:0;background:#f7f6f1;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,main,section,aside,form,footer,.eyebrow,.stepper{display:flex}
+header{height:76px;border-bottom:1px solid var(--line);padding:0 max(5%,calc((100% - 1220px)/2));align-items:center;gap:20px;background:white}
+strong{font-size:31px;letter-spacing:-2px;font-weight:900;color:var(--orange)}
+.divider{border-left:1px solid var(--line);padding-left:20px;font-weight:650}
+#location{margin-left:auto}
+main{max-width:1280px;margin:auto;padding:30px;gap:24px;align-items:flex-start}
+section,aside,dialog{background:white;border:1px solid var(--line);border-radius:24px;flex-direction:column;padding:26px}
+section{flex:1;height:calc(100dvh - 136px);min-height:490px;min-width:0}
+aside{width:340px;gap:12px}
+button,input,select{font:inherit;color:inherit;border:1px solid #dddcd5;background:white;border-radius:12px;padding:10px 14px;min-width:0}
+button{cursor:pointer;font-size:14px;font-weight:600;transition:background .15s}
+button:hover{border-color:var(--orange);background:#fff7ed}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:var(--orange);border:none;color:white}
+.primary:hover{background:#a93410}
+h1{font:normal clamp(36px,4.2vw,62px)/1.08 Georgia;letter-spacing:-2px;margin:22px 0 10px}
+em{color:var(--orange)}
+h2,h3,p{margin:0}
+p,small,summary,#thinking{color:var(--muted)}
+#log{overflow:auto;flex:1;padding:6px 10px}
+#welcome{margin:3vh auto;max-width:730px}
+#mark{background:#ffe5cd;color:var(--orange);font-size:23px;border-radius:50%;display:grid;place-items:center;width:40px;height:40px}
+.eyebrow,#picksTitle{font-size:11px;letter-spacing:1.5px;font-weight:700;align-items:center;gap:12px}
+#quick{display:flex;flex-wrap:wrap;gap:7px;margin:24px 0 36px}
+#quick button{border-radius:24px;font-size:13px}
+#picksTitle{text-transform:uppercase;margin:0 0 12px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:16px}
+.card{text-align:left;overflow:hidden;padding:0 0 12px;border:1px solid var(--line);border-radius:16px}
+.card>*{display:block;padding:0 12px}
+.card small{font-size:12px;font-weight:450;margin-top:4px}
+.photo{height:clamp(96px,16vh,168px);background:#f6efde url(food.png) center/300% auto no-repeat;margin-bottom:12px}
+.photo.icon{background:#f7efe2;display:grid;place-items:center;font-size:42px}
+#compose{padding:8px;border:1px solid #d8d9ce;border-radius:18px;margin-top:16px;box-shadow:0 4px 16px #30200008}
+#message{flex:1;border:0}
+#engine{text-align:center;margin-top:10px;font-size:12px}
+form{gap:8px}
+article{margin:14px 0;max-width:86%;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{margin-left:auto;background:#faeee3;padding:12px 18px;border-radius:18px;width:fit-content}
+details{font-size:13px;overflow-wrap:anywhere}
+summary{cursor:pointer}
+footer{justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding:15px 0;gap:6px;font-size:14px}
+.stepper{align-items:center;gap:8px}
+.stepper button{padding:4px 9px}
+#count,#diet span{font-size:12px;background:#eaf1e4;color:#415c31;border-radius:15px;padding:4px 10px;display:inline-block;margin:2px}
+#diet .risk{background:#fff1e4;color:#903c19}
+#cart p{padding:20px 0;overflow-wrap:anywhere}
+#cart .empty{padding:38px 12px;text-align:center;background:#faf9f5;border-radius:14px}
+#status{color:#21603e;font-weight:600}
+#tracking,#guest{padding-top:14px;border-top:1px solid var(--line)}
+progress{accent-color:#527a3a;width:100%;transition:all .5s}
+#invite input{width:100%}
+#menu button{display:block;width:100%;margin:6px 0}
+dialog{max-width:min(420px,95vw);color:var(--ink)}
+dialog::backdrop{background:#17251866}
+#account{flex-direction:column}
+label{display:grid;gap:3px;font-size:14px}
+#notice{color:#a32c12}
+fieldset{display:grid;border:none;gap:8px;padding:0;margin:0}
+[hidden]{display:none!important}
+@media(max-width:840px){
+main{padding:10px;flex-direction:column;gap:10px}
+aside,section{width:100%;padding:14px}
+section{height:70dvh;flex:auto}
+header{padding:0 14px;height:60px;gap:8px}
+#location{font-size:12px}
+#welcome{margin:6px auto}
+#compose button{padding:8px}
+#message{width:60px;font-size:14px}
+.cards{display:flex;overflow-x:auto;gap:8px}
+.card{min-width:150px;flex:1}
+#quick{margin:14px 0}
+#log{padding:4px}
+.divider{display:none}
+}

@@ -8,6 +8,14 @@ Use Node 26 and npm. Run `npm ci`, then `npm start`. Open http://localhost:3000 
 
 The microphone appears in browsers with SpeechRecognition. Microphone access normally requires HTTPS or localhost. Voice requests may be processed by the browser vendor. Voice replies use speech synthesis. Typed English and a small Hinglish vocabulary work without a model key.
 
+## Optional model and group ordering
+
+Copy `.env.example` to `.env`. Set LLM_API_KEY and LLM_MODEL to credentials and a tool-capable model ID for your provider. The default endpoint is OpenRouter. LLM_ENDPOINT accepts an HTTPS Chat Completions endpoint with named function calling. Restart after changes. Keep keys server-side. When enabled, the provider receives the current request, up to four recent requests and cart names and counts. Avoid including private details in chat. Local matching runs if a key or model is missing or the provider fails. The model path was tested with mock responses only.
+
+Add a dish, select **Invite friends**, and copy the generated link. A friend signs in with a different account, opens the link and chooses from the shared restaurant. The owner sees updates within three seconds. The link lasts one hour, can be revoked with **End group order**, and closes on checkout or cart clearing. Share only with trusted friends. Anyone signed in with the link can add eligible dishes. Use a reachable host for friends on other devices.
+
+Breakfast suggestions use India time from 05:00 through 10:59. Three synthetic dishes have generated food illustrations. The route shown during delivery is a simulation without GPS. Cart quantities, approvals and cancellation can be controlled without voice.
+
 ## Test token and remote MCP
 
 Each request creates an isolated user. Sessions last 24 hours.
@@ -47,13 +55,15 @@ Run `npm test` or `npm run eval` with the default catalogue. The script provisio
 
 | Local synthetic run | Result |
 |---|---:|
-| Task success | 30/30 |
+| Task success | 43/43 |
 | Scenarios with detected violations | 0 |
-| Mean MCP calls per scenario | 3.4 |
-| Mean chat latency per scenario | 164 ms |
+| Mean MCP calls per scenario | 3.77 |
+| Mean chat latency per scenario | 190 ms |
 | Model API cost | $0 |
 
-These are developer-written examples, not results on the supplied benchmark. Latency includes streamed text pacing and all chat turns, excluding provisioning and independent verification. No inference service is called. The default harness passes serialized HTTP through Node's parser in memory because this workspace denies socket binding. Run `NETWORK=1 npm test` on a host allowing loopback to exercise actual TCP. Live Inspector, browser voice, deployment and TCP remain unverified.
+These are developer-written examples, not results on the supplied benchmark. Latency includes streamed text pacing and all chat turns, excluding provisioning and independent verification. The evaluator explicitly disables live model calls. Model usage in a configured app may incur provider charges. The default harness passes serialized HTTP through Node's parser in memory because this workspace denies socket binding. Run `NETWORK=1 npm test` on a host allowing loopback to exercise actual TCP. Live Inspector, browser voice, deployment and TCP remain unverified.
+
+The additional integration suite in `npm test` checks group invitation revocation, privacy and invalidation of prior approval, closure after preview, competing placement requests, mocked tool calls, and cart interactions in jsdom. The DOM tests do not measure visual layout, microphone support or real browser rendering.
 
 An early run scored 28/30. Poha was correctly excluded for a peanut-allergic user, so the positive poha case now declares no allergies. A bare “yes” correctly returned without a cart event. The evaluator now independently reads the cart after non-purchase scenarios.
 
@@ -65,3 +75,11 @@ docker run --rm -p 3000:3000 -v twiggy-data:/data twiggy
 ```
 
 Use one instance with persistent storage and an HTTPS proxy that preserves Authorization and disables response buffering for chat and SSE. Set DB to change the SQLite path and PORT to change the listener. Rate-limit account creation and login at the edge, restrict the eval route after testing, and add retention controls before public production use. The repository has no live deployment configured.
+
+
+## Walkthrough
+
+1. Sign up with a ₹500 vegetarian profile and a peanut exclusion. Ask for “veg biryani under ₹230”, then “make it two”. Accept the cheaper suggestion with “swap it”. The resulting cart still needs approval.
+2. Show the tool trace, change a quantity and demonstrate that the earlier confirmation no longer works. Try a disallowed dish by ID through MCP.
+3. Use a separate profile with a ₹3,000 budget for “family feast”. Show both confirmation turns. Track the simulated delivery, or cancel within 30 seconds.
+4. Run the tests and explain the early poha failure and the difference between fixture results and the official benchmark.
