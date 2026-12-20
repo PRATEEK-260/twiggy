@@ -42,7 +42,7 @@ function account(next) {
   $('#notice').textContent = '';
   dialog.showModal();
 }
-$('#profile').onclick = () => account(token ? 'profile' : 'signup');
+$('#profile').onclick = () => account(token ? 'profile' : 'login');
 $('#close').onclick = () => dialog.close();
 $('#toggle').onclick = () => {
   if (token) {
@@ -66,20 +66,94 @@ form.onsubmit = async (e) => {
     $('#notice').textContent = err.message;
   }
 };
+const thread = $('#thread');
+const mobile = () => window.innerWidth <= 900;
+function panel(open) {
+  const show = open && mobile();
+  $('#panel').classList.toggle('open', show);
+  $('#shade').hidden = !show;
+  $('#bag').setAttribute('aria-expanded', String(show));
+  $('section').inert = show;
+  $('header').inert = show;
+  $('#bag').inert = show;
+  if (show) $('#dismiss').focus();
+}
+$('#bag').onclick = () => panel(true);
+$('#shade').onclick = $('#dismiss').onclick = () => {
+  panel(false);
+  $('#bag').focus()
+};
+window.addEventListener('resize', () => {
+  if (!mobile()) panel(false)
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('#panel').classList.contains('open')) $('#dismiss').click();
+});
+function viewChat(open) {
+  $('#welcome').hidden = open;
+  thread.hidden = !open;
+  $('#backbar').hidden = !thread.childElementCount && !open;
+  $('#browse').hidden = !open;
+  $('#resume').hidden = open;
+  log.scrollTop = open ? log.scrollHeight : 0;
+}
+$('#browse').onclick = async () => {
+  viewChat(false);
+  if (token) await picks()
+};
+$('#resume').onclick = () => viewChat(true);
+$('#demo').hidden = !!token;
+$('#demo').onclick = async () => {
+  $('#demo').disabled = true;
+  try {
+    const res = await request('eval/token', {
+      city: 'Bengaluru',
+      address: 'Demo address, Bengaluru',
+      budget: 500,
+      diet: 'veg',
+      allergens: []
+    });
+    sessionStorage.token = (await res.json()).token;
+    location.reload();
+  } catch {
+    $('#demo').disabled = false;
+    $('#engine').textContent = 'Demo unavailable. Please try again.';
+    $('#demo').textContent = 'Retry demo'
+  }
+};
+function working(active) {
+  busy = active;
+  $('#thinking').hidden = !active;
+  for (const el
+           of [$('#send'), $('#voice'), $('#preview'), $('#browse'), $('#approval'),
+               $('#decline')]) {
+    if (el) el.disabled = active || (el.id === 'preview' && !Number($('#count').textContent));
+  }
+}
+function clearApproval() {
+  $('#approval')?.remove();
+  $('#decline')?.remove();
+}
+let currentTotal = 0;
 function render(cart) {
+  currentTotal = cart?.total || 0;
   const box = $('#cart');
   $('#count').textContent = cart?.items.reduce((n, d) => n + d.quantity, 0) || 0;
   $('#share').hidden = !cart?.items.length;
+  $('#bag').textContent = cart?.items.length ?
+      'View cart · ' + $('#count').textContent + ' · ₹' + cart.total :
+      $('#tracking').hidden ? 'View cart · Empty' :
+                              'View order progress';
   if (!cart?.items.length) $('#invite').replaceChildren();
   box.replaceChildren();
   if (!cart?.items.length)
-    add(box, 'p', 'Your cart is empty. Ask Genie to add a dish.', 'empty');
+    box.append($('#emptyCart').content.cloneNode(true));
   else {
     add(box, 'small', cart.restaurant + ' · ' + cart.eta + ' min');
     for (const item of cart.items) {
       const row = add(box, 'footer', '');
       const label = add(row, 'div', item.name);
-      add(label, 'small', ' · ' + item.diet);
+      add(label, 'small', item.diet + ' · ₹' + item.price + ' each');
       const step = add(row, 'div', '', 'stepper');
       for (const delta of [-1, 1]) {
         const button = add(step, 'button', delta === 1 ? '+' : '−');
@@ -89,10 +163,10 @@ function render(cart) {
       }
       add(row, 'b', '₹' + item.price * item.quantity);
     }
-    add(box, 'footer', 'Total  ₹' + cart.total);
-    add(box, 'p', cart.address);
+    add(add(box, 'footer', 'Total', 'total'), 'b', '₹' + cart.total);
+    add(box, 'p', 'Deliver to ' + cart.address);
   }
-  $('#preview').disabled = !cart?.items.length;
+  $('#preview').disabled = busy || !cart?.items.length;
 }
 render();
 async function stream(r, fn) {
@@ -136,30 +210,37 @@ async function track(order) {
       $('progress').value = Math.max(0, stage);
       $('#cancel').hidden = stage < 0 || stage >= 2;
       $('#status').textContent = text;
-      add(log, 'p', text);
+      if (!Number($('#count').textContent)) $('#bag').textContent = 'View order progress';
+      add(thread, 'p', text);
       log.scrollTop = log.scrollHeight;
     }
   });
 }
-async function ask(message) {
+async function ask(message, label = message) {
   if (!token) {
     sessionStorage.draft = message;
     return account('signup')
   }
   if (busy) return;
-  busy = true;
-  $('#thinking').hidden = false;
-  $('#approval')?.remove();
-  $('#welcome').hidden = true;
-  add(log, 'article', message, 'user');
-  let reply;
+  working(true);
+  panel(false);
+  clearApproval();
+  viewChat(true);
+  add(thread, 'article', label, 'user');
+  let reply, trace, calls = 0;
   try {
     await stream(await request('chat', {message}), e => {
-      if (e.notice) add(log, 'small', e.notice);
-      if (e.suggestions) cards(add(log, 'div', '', 'cards'), e.suggestions);
+      if (e.notice) add(thread, 'small', e.notice);
+      if (e.suggestions) cards(add(thread, 'div', '', 'cards'), e.suggestions);
       if (e.tool) {
-        const d = add(log, 'details', '');
-        add(d, 'summary', e.tool.replaceAll('_', ' '));
+        if (!trace) {
+          trace = add(thread, 'details', '');
+          add(trace, 'summary', '');
+        }
+        trace.firstChild.textContent = ++calls + ' tool ' + (calls === 1 ? 'call' : 'calls') +
+            ' · ' + e.tool.replaceAll('_', ' ');
+        const d = add(trace, 'div', '');
+        add(d, 'b', e.tool.replaceAll('_', ' ') + ' ');
         add(d, 'code', JSON.stringify(e.args, (k, v) => k === 'confirmation_id' ? '[private]' : v));
       }
       if (e.cart) render(e.cart);
@@ -168,47 +249,66 @@ async function ask(message) {
         if (tracking !== e.order.order_id) track(e.order);
       }
       if (e.token) {
-        reply ??= add(log, 'article', '');
+        reply ??= add(thread, 'article', '');
         reply.textContent += e.token;
       }
       log.scrollTop = log.scrollHeight;
     });
     if (reply && /Say yes/.test(reply.textContent)) {
       const approve =
-          add(log, 'button',
-              reply.textContent.includes('again') ? 'Approve high total' : 'Yes, place order',
+          add(thread, 'button',
+              reply.textContent.includes('again') ? 'Confirm ₹' + currentTotal + ' again' :
+                  currentTotal > 2000             ? 'Continue · ₹' + currentTotal :
+                                                    'Yes, place order · ₹' + currentTotal,
               'primary');
       approve.id = 'approval';
-      approve.onclick = () => ask('yes');
+      approve.onclick = () => ask('yes', approve.textContent);
+      const decline = add(thread, 'button', 'Not now');
+      decline.id = 'decline';
+      decline.onclick = () => ask('no', 'Not now');
       log.scrollTop = log.scrollHeight;
     }
     if (spoken && reply && window.speechSynthesis)
       speechSynthesis.speak(new SpeechSynthesisUtterance(reply.textContent));
   } catch (err) {
-    add(log, 'p', err.message);
+    add(thread, 'p', err.message);
   } finally {
-    busy = false;
-    $('#thinking').hidden = true;
     spoken = false;
-    render(await (await request('view_cart', {})).json());
+    try {
+      render(await (await request('view_cart', {})).json())
+    } catch {
+      clearApproval();
+      add(thread, 'p', 'Could not refresh the cart. Please reload before checkout.')
+    } finally {
+      working(false)
+    }
   }
 }
 $('#compose').onsubmit = e => {
   e.preventDefault();
   const input = $('#message');
-  ask(input.value);
+  if (busy || !input.value.trim()) return;
+  ask(input.value.trim());
   if (token) input.value = '';
 };
-$('#preview').onclick = () => ask('preview');
-for (const b of document.querySelectorAll('#quick button')) b.onclick = () => ask(b.textContent);
+$('#preview').onclick = () => ask('preview', 'Review my cart');
+for (const b of document.querySelectorAll('#quick button')) b.onclick = () => ask(b.dataset.prompt);
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 $('#voice').hidden = !Recognition;
-$('#voice').onclick = () => {
+$('#voice').onclick = function startVoice() {
   const rec = new Recognition();
   rec.lang = 'en-IN';
-  $('#voice').textContent = 'Listening…';
-  rec.onend = () => $('#voice').textContent = 'Mic';
-  rec.onerror = () => add(log, 'p', 'Microphone unavailable. Please type your request.');
+  const icon = $('#voice').innerHTML;
+  $('#voice').textContent = 'Stop';
+  $('#voice').onclick = () => rec.stop();
+  rec.onend = () => {
+    $('#voice').innerHTML = icon;
+    $('#voice').onclick = startVoice
+  };
+  rec.onerror = () => {
+    viewChat(true);
+    add(thread, 'p', 'Microphone unavailable. Please type your request.')
+  };
   rec.onresult = e => {
     spoken = true;
     ask(e.results[0][0].transcript);
@@ -228,15 +328,22 @@ if (token) {
 }
 function cards(box, dishes) {
   box.replaceChildren();
+  if (!dishes.length) add(box, 'p', 'No more matches within your budget. Try editing your cart.');
   for (const item of dishes) {
     const b = add(box, 'button', '', 'card');
     const i = ['Paneer Tikka', 'Masala Dosa', 'Veg Biryani'].indexOf(item.name);
     const photo = add(b, 'span', i < 0 ? '🍲' : '', i < 0 ? 'photo icon' : 'photo');
     photo.style.backgroundPosition = (i * 50) + '% center';
-    add(b, 'b', item.name);
-    if (item.restaurant) add(b, 'small', item.restaurant + ' · ★ ' + item.rating.toFixed(1));
-    if (item.price) add(b, 'small', '₹' + item.price + ' · ' + item.eta + ' min · ' + item.diet);
-    if (item.allergens?.length) add(b, 'small', 'Contains ' + item.allergens.join(', '));
+    const body = add(b, 'span', '', 'cardBody');
+    add(body, 'b', item.name);
+    b.setAttribute(
+        'aria-label',
+        (item.id ? 'Add ' : 'Request ') + item.name + (item.price ? ' for ₹' + item.price : '') +
+            (item.allergens?.length ? ', contains ' + item.allergens.join(', ') : ''));
+    if (item.restaurant) add(body, 'small', item.restaurant + ' · ★ ' + item.rating.toFixed(1));
+    if (item.price)
+      add(body, 'small', '₹' + item.price + ' · ' + item.eta + ' min · ' + item.diet, 'price');
+    if (item.allergens?.length) add(body, 'small', 'Contains ' + item.allergens.join(', '));
     b.onclick = () => item.id ? change(item.id) : ask('add ' + item.name);
   }
 }
@@ -247,17 +354,20 @@ async function change(dish_id, quantity) {
     const cart =
         await (await request('add_to_cart', {dish_id, quantity, set: quantity !== undefined}))
             .json();
-    $('#approval')?.remove();
+    clearApproval();
     render(cart);
     if (!cart.items.length) {
-      $('#welcome').hidden = false;
+      panel(false);
+      viewChat(false);
       await picks()
     } else {
       busy = false;
-      await ask('preview')
+      await ask('preview', 'Review my updated cart')
     }
   } catch (e) {
-    add(log, 'p', e.message);
+    panel(false);
+    viewChat(true);
+    add(thread, 'p', e.message);
     log.scrollTop = log.scrollHeight
   } finally {
     busy = false
@@ -269,7 +379,7 @@ async function picks() {
   $('#engine').textContent =
       (data.model ? 'Model enabled' : 'Local matching') + ' · Demo checkout · No real charges';
   cards($('#picks'), data.picks);
-  if (data.group) watchGroup();
+  if (data.group && !poll) watchGroup();
 }
 let poll;
 function watchGroup() {
@@ -284,7 +394,7 @@ function watchGroup() {
       $('#share').textContent = 'Invite friends'
     }
     if (Number($('#count').textContent) !== cart.items.reduce((n, d) => n + d.quantity, 0))
-      $('#approval')?.remove();
+      clearApproval();
     render(cart);
   }, 3000);
 }
@@ -303,6 +413,16 @@ $('#share').onclick = async () => {
   input.readOnly = true;
   input.value = location.origin + '/#join=' + invite;
   input.onclick = () => input.select();
+  const copy = add(box, 'button', 'Copy link');
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(input.value);
+      copy.textContent = 'Copied'
+    } catch {
+      input.select();
+      copy.textContent = 'Select and copy'
+    }
+  };
   add(box, 'small', 'Share this link with friends. It expires in one hour.');
   watchGroup();
 };
@@ -328,6 +448,7 @@ if (token) {
           }
         };
       }
+      if (mobile()) panel(true);
       $('#guest').scrollIntoView();
     } catch (e) {
       add($('#menu'), 'p', e.message)
