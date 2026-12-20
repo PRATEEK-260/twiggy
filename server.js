@@ -6,7 +6,9 @@ import {DatabaseSync} from 'node:sqlite';
 import {promisify} from 'node:util';
 import {z} from 'zod';
 
+import {items} from './catalog.js';
 import {check, profile, run, specs} from './commerce.js';
+import {current} from './context.js';
 import {chat} from './genie.js';
 import {groups} from './groups.js';
 
@@ -105,12 +107,28 @@ app.get('/api/picks', (req, res) => res.json(state(req.uid, u => {
     group: !!(u.group?.expires > Date.now())
   };
 })));
+app.get('/api/context', (req, res) => res.json(state(req.uid, u => {
+  const ctx = current(u);
+  if (!ctx) return {};
+  const suggestions = ctx.ids.map(id => {
+    const item = items.get(id);
+    if (!item) return null;
+    const r = item.r;
+    const d = run(u, 'get_menu', {...u.filters, restaurant_id: r.id}).menu.find(d => d.id === id);
+    return d ? {...d, restaurant: r.name, rating: r.rating} : null;
+  });
+  if (suggestions.some(d => !d)) {
+    u.suggestion = null;
+    return {}
+  }
+  return {suggestions, focus: suggestions[ctx.focus]?.name ?? null};
+})));
 app.get('/api/profile', (req, res) => res.json(state(req.uid, u => u.profile)));
 app.put('/api/profile', (req, res) => res.json(state(req.uid, u => {
   u.cart = [];
   u.group = null;
   u.history = [];
-  u.alternative = u.pending = u.preview = null;
+  u.suggestion = u.alternative = u.pending = u.preview = null;
   u.filters = {};
   return u.profile = profile.parse(req.body);
 })));

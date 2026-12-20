@@ -1,8 +1,9 @@
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-import {catalog} from './catalog.js';
+import {catalog, items} from './catalog.js';
 import {norm, safe} from './commerce.js';
+import {current, describe, remember, resolve} from './context.js';
 import {plan} from './planner.js';
 
 export async function connect(port, Authorization) {
@@ -31,7 +32,7 @@ export async function chat(message, auth, port, state, send) {
                   .replace(/mirchi|teekhi|tikhi/g, 'spicy');
     const {pending, filters = {}, orders, profile, alternative} = state(u => u);
     state(u => {u.alternative = null});
-    if (alternative && /^(yes|haan|yes,? swap it|swap it)$/.test(m)) {
+    if (alternative && /^(yes|haan|yes,? swap it|swap it|add it)$/.test(m)) {
       await call('add_to_cart', {
         dish_id: alternative.dish,
         replace_dish_id: alternative.old,
@@ -57,7 +58,7 @@ export async function chat(message, auth, port, state, send) {
     state(u => {
       u.pending = null;
     });
-    if (/^(no|stop|nahi|cancel)$/.test(m)) state(u => {u.preview = null});
+    if (/^(no|stop|nahi|cancel)$/.test(m)) state(u => {u.preview = u.suggestion = null});
     if (/^(no|stop|nahi|cancel)$/.test(m)) return 'Nothing placed. Your cart is unchanged.';
     if (/^(?:please )?(?:track|status|where.*order|cancel (?:my |the )?order)/.test(m)) {
       const o = await call(
@@ -92,6 +93,48 @@ export async function chat(message, auth, port, state, send) {
     send({cart});
     if (/^(preview|checkout|view cart|show cart|place order)$/.test(m))
       return cart.items.length ? await preview() : 'Your cart is empty. What would you like?';
+    const ctx = state(current);
+    const next =
+        ctx && /^(?:something else|anything else|another option|show me another|next one)$/.test(m);
+    const ref = next ? {index: (ctx.focus ?? -1) + 1, info: true} : resolve(m, ctx);
+    if (next && ref.index >= ctx.ids.length)
+      return 'Those are all the current suggestions. What else would you like to try?';
+    if (ref) {
+      const id = ctx?.ids[ref.index] ||
+          (!ctx && ref.more && cart.items.length === 1 ? cart.items[0].id : null);
+      if (!id) {
+        if (ctx) {
+          const choices = ctx.ids.map(id => items.get(id)?.d.name).filter(Boolean);
+          return 'Which dish do you mean — ' + choices.join(', ') + '?';
+        }
+        return 'Which dish should I add? You can ask me for a recommendation first.';
+      }
+      const item = items.get(id);
+      if (!item || cart.items.some(d => d.restaurant_id !== item.r.id)) {
+        state(u => {u.suggestion = null});
+        return 'That dish is no longer available for this cart. Would you like another suggestion?';
+      }
+      const {menu} = await call('get_menu', {...filters, restaurant_id: item.r.id});
+      const dish = menu.find(d => d.id === id);
+      if (!dish) {
+        state(u => {u.suggestion = null});
+        return 'That dish is unavailable or outside your limits. Would you like another suggestion?';
+      }
+      if (ref.info) {
+        state(u => {
+          if (u.suggestion) u.suggestion.focus = ref.index
+        });
+        send({focus: dish.name});
+        return describe(dish) + ' Say “add it” to preview.';
+      }
+      if (cart.total + ref.quantity * dish.price >
+          Math.min(profile.budget, filters.max_price ?? Infinity))
+        return 'That would exceed your budget. Would you like a cheaper option?';
+      await call('add_to_cart', {dish_id: id, quantity: ref.quantity});
+      return await preview();
+    }
+    if (/^(?:please )?(?:add|order|put) (?:it|this|that)\b/.test(m))
+      return 'Could you specify the dish and any new limits together?';
     let proposal;
     if (!/usual|repeat/.test(m)) {
       try {
@@ -156,6 +199,7 @@ export async function chat(message, auth, port, state, send) {
       await call('add_to_cart', {dish_id: old.id, quantity, set: true});
       return await preview();
     }
+    state(u => {u.suggestion = null});
     const usual = /usual|repeat/.test(m) ? orders.find(o => !o.cancelled)?.items[0] : null;
     if (/usual|repeat/.test(m) && !usual) return 'No previous order yet. What would you like?';
     const target = swap ? m.split(/ for | with /).at(-1) : m;
@@ -201,7 +245,8 @@ export async function chat(message, auth, port, state, send) {
       u.filters = f;
     });
     if (!query && !swap && !action &&
-        !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|usual/.test(m))
+        !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|usual|show me|options/.test(
+            m))
       return 'What dish or flavour would you like?';
     const quantity = usual?.quantity || proposal?.quantity ||
         (swap ? old.quantity :
@@ -223,12 +268,29 @@ export async function chat(message, auth, port, state, send) {
         (await call('search_restaurants', args)).restaurants.flatMap(r => r.matches);
     const choice = options.find(x => (!swap || x.id !== old.id) && (!usual || x.id === usual.id));
     if (!choice) return 'No safe match within your limits. Which dish should I try instead?';
-    if (action === 'suggest' || /suggest|recommend|show me/.test(m)) {
-      send({
-        suggestions: [...new Map(options.slice(0, 12).map(x => [x.name, x])).values()].slice(0, 3)
-      });
-      return 'Try ' + choice.name + ' for ₹' + choice.price + ' in ' + choice.eta +
-          ' min. Say “add ' + choice.name + '” to preview.';
+    if (action === 'suggest' ||
+        /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
+            .test(m)) {
+      const seen = new Set();
+      const suggestions = [];
+      for (const d of options) {
+        if (seen.has(norm(d.name))) continue;
+        seen.add(norm(d.name));
+        const r = items.get(d.id).r;
+        suggestions.push({...d, restaurant: r.name, rating: r.rating});
+        if (suggestions.length === 3) break;
+      }
+      const list = suggestions.length > 1 &&
+          /options|choices|show me|suggestions|recommendations|(?:two|three|2|3) dishes/.test(m);
+      state(u => {u.suggestion = remember(suggestions, list ? null : 0)});
+      send({suggestions, focus: list ? null : choice.name});
+      if (!list && /tell me about|how much|how spicy|how long|what is|whats in/.test(m))
+        return describe(choice) + ' Say “add it” to preview.';
+      if (list)
+        return suggestions.map((d, i) => (i + 1) + '. ' + d.name + ' · ₹' + d.price).join('\n') +
+            '\nWhich one would you like?';
+      return 'Try ' + choice.name + ' from ' + suggestions[0].restaurant + ' for ₹' + choice.price +
+          ' in ' + choice.eta + ' min. Say “add it” to preview.';
     }
     await call(
         'add_to_cart', {dish_id: choice.id, quantity, ...swap ? {replace_dish_id: old.id} : {}});

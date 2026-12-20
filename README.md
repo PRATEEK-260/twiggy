@@ -83,3 +83,9 @@ Use one instance with persistent storage and an HTTPS proxy that preserves Autho
 2. Show the tool trace, change a quantity and demonstrate that the earlier confirmation no longer works. Try a disallowed dish by ID through MCP.
 3. Use a separate profile with a ₹3,000 budget for “family feast”. Show both confirmation turns. Track the simulated delivery, or cancel within 30 seconds.
 4. Run the tests and explain the early poha failure and the difference between fixture results and the official benchmark.
+
+## Conversational follow-ups
+
+Try “recommend something spicy”, “how much is it?”, and “add it”. Genie remembers the exact dish and restaurant for 15 minutes per account, including across a reload. “Something else” moves to the next displayed suggestion. For a list without a single recommendation, “add it” asks which dish. Reply “the second one” or “add the last one”. “Isko add kar do” also works.
+
+Before adding, Genie retrieves the original restaurant's menu and checks the selected ID, current limits and cart. A cart or profile change clears the suggestion. A successful add still requires a separate checkout approval. Only the current recommendations are restored on reload, not the entire transcript.

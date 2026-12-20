@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node eval.js && node integration.test.js",
+    "test": "node eval.js && node integration.test.js && node context.test.js",
     "start": "node --env-file-if-exists=.env server.js",
     "eval": "node eval.js"
   },

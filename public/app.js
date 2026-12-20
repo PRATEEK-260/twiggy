@@ -216,6 +216,15 @@ async function track(order) {
     }
   });
 }
+function showFocus(name) {
+  $('#followups')?.remove();
+  if (!name) return;
+  const actions = add(thread, 'div', '', 'followups');
+  actions.id = 'followups';
+  add(actions, 'button', 'Add ' + name, 'primary').onclick = () => ask('add it', 'Add ' + name);
+  add(actions, 'button', 'Dish details').onclick = () => ask('Tell me more about it');
+  log.scrollTop = log.scrollHeight;
+}
 async function ask(message, label = message) {
   if (!token) {
     sessionStorage.draft = message;
@@ -227,9 +236,11 @@ async function ask(message, label = message) {
   clearApproval();
   viewChat(true);
   add(thread, 'article', label, 'user');
-  let reply, trace, calls = 0;
+  showFocus(null);
+  let reply, trace, focus, calls = 0;
   try {
     await stream(await request('chat', {message}), e => {
+      if (e.focus) focus = e.focus;
       if (e.notice) add(thread, 'small', e.notice);
       if (e.suggestions) cards(add(thread, 'div', '', 'cards'), e.suggestions);
       if (e.tool) {
@@ -254,6 +265,7 @@ async function ask(message, label = message) {
       }
       log.scrollTop = log.scrollHeight;
     });
+    if (focus) showFocus(focus);
     if (reply && /Say yes/.test(reply.textContent)) {
       const approve =
           add(thread, 'button',
@@ -355,6 +367,7 @@ async function change(dish_id, quantity) {
         await (await request('add_to_cart', {dish_id, quantity, set: quantity !== undefined}))
             .json();
     clearApproval();
+    showFocus(null);
     render(cart);
     if (!cart.items.length) {
       panel(false);
@@ -430,6 +443,16 @@ $('#cancel').onclick = () => ask('cancel my order');
 const invite = new URLSearchParams(location.hash.slice(1)).get('join');
 if (token) {
   await picks();
+  if (!invite) {
+    const saved = await (await request('context', undefined, 'GET')).json();
+    if (saved.suggestions) {
+      viewChat(true);
+      add(thread, 'p',
+          saved.focus ? 'Last recommendation · ' + saved.focus : 'Your last suggestions');
+      cards(add(thread, 'div', '', 'cards'), saved.suggestions);
+      showFocus(saved.focus);
+    }
+  }
   if (invite) {
     $('#guest').hidden = false;
     try {

@@ -183,7 +183,7 @@ export function run(u, name, input) {
     check(quantity <= 99 && (quantity || a.set), 'Invalid quantity');
     u.cart = u.cart.filter(x => x !== old);
     if (quantity) u.cart.push({id: a.dish_id, quantity});
-    u.alternative = u.preview = u.pending = null;
+    u.suggestion = u.alternative = u.preview = u.pending = null;
     if (!u.cart.length) {
       u.group = null;
       u.filters = {};
@@ -216,7 +216,7 @@ export function run(u, name, input) {
     u.history = [];
     u.orders.unshift({...v, created: Date.now(), order_id: randomUUID()});
     u.cart = [];
-    u.alternative = u.preview = u.pending = null;
+    u.suggestion = u.alternative = u.preview = u.pending = null;
     u.filters = {};
   }
   const o = u.orders.find(x => !a.order_id || a.order_id === x.order_id);
