@@ -80,7 +80,11 @@ const chat = await http(base + 'api/chat', {
   body: JSON.stringify({message: 'Get a pair of those South Indian crepes'})
 });
 assert.match(await chat.text(), /preview_order/);
-assert.equal((await api('view_cart', {}, diner)).total, 220);
+const crepes = await api('view_cart', {}, diner);
+assert.equal(crepes.items[0].name, 'Masala Dosa');
+assert.equal(crepes.items[0].quantity, 2);
+assert.equal(catalog.find(r => r.id === crepes.items[0].restaurant_id).cuisine, 'South Indian');
+assert.equal(crepes.total, 228);
 delete process.env.LLM_API_KEY;
 console.log('Passed mocked model to MCP, disallowed tools and invalid arguments');
 

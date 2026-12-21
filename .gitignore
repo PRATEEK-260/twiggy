@@ -1,3 +1,4 @@
 node_modules/
 *.sqlite*
 .env
+*twiggy_genie_v1.zip

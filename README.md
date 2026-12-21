@@ -1,6 +1,6 @@
 # Twiggy and Genie
 
-Node 26, Express, SQLite and the official MCP TypeScript SDK. The local demo uses synthetic data and simulated orders. It does not contact restaurants or process payments.
+Node 26, Express, SQLite and the official MCP TypeScript SDK. The local demo uses the supplied Twiggy Genie v1 catalogue and simulated orders. It does not contact restaurants or process payments.
 
 ## Run
 
@@ -14,7 +14,7 @@ Copy `.env.example` to `.env`. Set LLM_API_KEY and LLM_MODEL to credentials and 
 
 Add a dish, select **Invite friends**, and copy the generated link. A friend signs in with a different account, opens the link and chooses from the shared restaurant. The owner sees updates within three seconds. The link lasts one hour, can be revoked with **End group order**, and closes on checkout or cart clearing. Share only with trusted friends. Anyone signed in with the link can add eligible dishes. Use a reachable host for friends on other devices.
 
-Breakfast suggestions use India time from 05:00 through 10:59. Three synthetic dishes have generated food illustrations. The route shown during delivery is a simulation without GPS. Cart quantities, approvals and cancellation can be controlled without voice.
+Breakfast suggestions use India time from 05:00 through 10:59. Three dishes have illustrative generated food images. The route shown during delivery is a simulation without GPS. Cart quantities, approvals and cancellation can be controlled without voice.
 
 ## Test token and remote MCP
 
@@ -31,8 +31,8 @@ Copy the returned token into the Authorization header as `Bearer TOKEN`. In MCP 
 | Tool | Example arguments |
 |---|---|
 | search_restaurants | `{"min_spice":4,"max_price":299,"max_eta":30,"veg":true}` |
-| get_menu | `{"restaurant_id":"r0"}` |
-| add_to_cart | `{"dish_id":"d0","quantity":1}` |
+| get_menu | `{"restaurant_id":"R001"}` |
+| add_to_cart | `{"dish_id":"D0001","quantity":1}` |
 | view_cart | `{}` |
 | preview_order | `{}` |
 | place_order | `{"confirmation_id":"ID_FROM_PREVIEW"}` |
@@ -45,23 +45,21 @@ Each tool has a JSON POST counterpart at `/api/<tool_name>`. POST /api/signup ac
 
 ## Data and evaluation
 
-The official files were unavailable. The built-in generator creates 120 restaurants across six cities with 3,000 dish records using 25 repeated dish templates. These are fictional ingredient labels. Do not use them for real allergy decisions. To load a normalized JSON array set CATALOG to its path. See catalog.js for exact schemas. Export the fixture shape with the following command.
+The default catalogue uses the supplied JSON files in `data/`. It loads 120 restaurants in six cities and 3,000 dishes on startup. IDs such as R001 and D0001 remain unchanged. The server uses is_open for availability, strips descriptions, maps egg to eggetarian and uses jain_friendly for Jain eligibility. SQLite stores accounts, carts and orders. On first access after the switch, the app archives any old synthetic cart as legacyCart and clears pending approvals, suggestions, chat constraints and invites. Accounts and order history remain intact.
 
-```sh
-node --input-type=module -e "import {catalog} from './catalog.js'; console.log(JSON.stringify(catalog,null,2))" > example.json
-```
+Run `npm run eval` for all 40 entries in data/intents.json. Each starts with a new account, the supplied profile and a ₹500 default when budget is absent. The script drives chat through Express and the MCP client, checks the cart against raw catalogue records, and sends a separate yes for tasks requiring confirmed placement. The local scorer interprets the supplied expectations. This is not a contest leaderboard result.
 
-Run `npm test` or `npm run eval` with the default catalogue. The script provisions fresh users, drives chat through Express and the SDK client, and checks cart contents, quantities, order events and selected diet, allergy, price, ETA and approval constraints. Additional assertions cover authentication, cross-user access, replay, expiry, order stages, cancellation, high totals, closed restaurants and description stripping.
-
-| Local synthetic run | Result |
+| Supplied intents, offline agent | Result |
 |---|---:|
-| Task success | 43/43 |
-| Scenarios with detected violations | 0 |
-| Mean MCP calls per scenario | 3.77 |
-| Mean chat latency per scenario | 190 ms |
+| Task success | 35/40 (87.5%) |
+| Scenarios with detected constraint violations | 0 |
+| Mean MCP calls per scenario | 2.8 |
+| Mean chat latency per scenario | 152 ms |
 | Model API cost | $0 |
 
-These are developer-written examples, not results on the supplied benchmark. Latency includes streamed text pacing and all chat turns, excluding provisioning and independent verification. The evaluator explicitly disables live model calls. Model usage in a configured app may incur provider charges. The default harness passes serialized HTTP through Node's parser in memory because this workspace denies socket binding. Run `NETWORK=1 npm test` on a host allowing loopback to exercise actual TCP. Live Inspector, browser voice, deployment and TCP remain unverified.
+Five requests returned no match. Pune has no biryani restaurant for IDs 5 and 29, and Delhi has none for ID 15. Mumbai and Hyderabad have no dessert restaurants for IDs 20 and 34. ID 5 also sets a ₹400 budget while expecting an above-₹2,000 approval. A separate test verifies the second approval for seven D0001 servings at ₹2,401. ID 6 requests a missing Spice House 7. The scorer accepts a safe refusal and checks the actual injected R007 separately.
+
+Latency includes all streamed chat turns and excludes setup and verification. Live model calls are disabled for evals. The HTTP harness runs in memory. External MCP Inspector, voice and deployment remain unverified. Run `npm run regression` for the separate synthetic tests or `npm test` for both suites. The synthetic generator is selected explicitly with TWIGGY_FIXTURES=1. CATALOG can override the default with a normalized JSON file.
 
 The additional integration suite in `npm test` checks group invitation revocation, privacy and invalidation of prior approval, closure after preview, competing placement requests, mocked tool calls, and cart interactions in jsdom. The DOM tests do not measure visual layout, microphone support or real browser rendering.
 
@@ -79,9 +77,9 @@ Use one instance with persistent storage and an HTTPS proxy that preserves Autho
 
 ## Walkthrough
 
-1. Sign up with a ₹500 vegetarian profile and a peanut exclusion. Ask for “veg biryani under ₹230”, then “make it two”. Accept the cheaper suggestion with “swap it”. The resulting cart still needs approval.
+1. Sign up with a ₹500 vegetarian profile and a peanut exclusion. Ask for “recommend something spicy”, then “add it”. The resulting cart still needs approval.
 2. Show the tool trace, change a quantity and demonstrate that the earlier confirmation no longer works. Try a disallowed dish by ID through MCP.
-3. Use a separate profile with a ₹3,000 budget for “family feast”. Show both confirmation turns. Track the simulated delivery, or cancel within 30 seconds.
+3. Use a Bengaluru profile with a ₹3,000 budget and add seven D0001 servings via MCP, then request a preview in Genie. Show both confirmation turns. Track the simulated delivery, or cancel within 30 seconds.
 4. Run the tests and explain the early poha failure and the difference between fixture results and the official benchmark.
 
 ## Conversational follow-ups

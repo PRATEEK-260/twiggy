@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {promisify} from 'node:util';
 import {z} from 'zod';
 
-import {items} from './catalog.js';
+import {contest, items} from './catalog.js';
 import {check, profile, run, specs} from './commerce.js';
 import {current} from './context.js';
 import {chat} from './genie.js';
@@ -67,6 +67,17 @@ function state(id, fn) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const u = JSON.parse(sql('SELECT state FROM users WHERE id=?').get(id).state);
+    if (contest && !u.contestV1) {
+      // Archive legacy carts without mapping their IDs to unrelated contest dishes.
+      if (u.cart.some(line => /^d[0-9]+$/.test(line.id))) {
+        u.legacyCart = u.cart;
+        u.cart = [];
+      }
+      u.pending = u.preview = u.alternative = u.suggestion = u.group = null;
+      u.filters = {};
+      u.history = [];
+      u.contestV1 = true;
+    }
     const result = fn(u);
     sql('UPDATE users SET state=? WHERE id=?').run(JSON.stringify(u), id);
     db.exec('COMMIT');
@@ -94,8 +105,10 @@ app.get('/api/picks', (req, res) => res.json(state(req.uid, u => {
       }).restaurants.filter(r => !cart.items.length || r.id === cart.items[0].restaurant_id);
   const dishes =
       candidates.flatMap(r => r.matches.map(d => ({...d, restaurant: r.name, rating: r.rating})));
-  const preferred =
-      morning ? ['Masala Dosa', 'Idli', 'Poha'] : ['Paneer Tikka', 'Veg Biryani', 'Masala Dosa'];
+  const preferred = contest ? (morning ? ['Masala Dosa', 'Idli Sambar', 'Rava Upma'] :
+                                         ['Chilli Paneer', 'Veg Dum Biryani', 'Masala Dosa']) :
+      morning               ? ['Masala Dosa', 'Idli', 'Poha'] :
+                              ['Paneer Tikka', 'Veg Biryani', 'Masala Dosa'];
   const picks = [...new Set([...preferred, ...dishes.map(d => d.name)])]
                     .map(n => dishes.find(d => d.name === n))
                     .filter(Boolean)

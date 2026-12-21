@@ -4,9 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node eval.js && node integration.test.js && node context.test.js",
+    "test": "npm run regression && npm run eval",
     "start": "node --env-file-if-exists=.env server.js",
-    "eval": "node eval.js"
+    "eval": "node official-eval.js",
+    "regression": "TWIGGY_FIXTURES=1 node eval.js && TWIGGY_FIXTURES=1 node integration.test.js && TWIGGY_FIXTURES=1 node context.test.js"
   },
   "keywords": [],
   "type": "module",

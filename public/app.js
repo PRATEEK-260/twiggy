@@ -343,7 +343,7 @@ function cards(box, dishes) {
   if (!dishes.length) add(box, 'p', 'No more matches within your budget. Try editing your cart.');
   for (const item of dishes) {
     const b = add(box, 'button', '', 'card');
-    const i = ['Paneer Tikka', 'Masala Dosa', 'Veg Biryani'].indexOf(item.name);
+    const i = ['Chilli Paneer', 'Masala Dosa', 'Veg Dum Biryani'].indexOf(item.name);
     const photo = add(b, 'span', i < 0 ? '🍲' : '', i < 0 ? 'photo icon' : 'photo');
     photo.style.backgroundPosition = (i * 50) + '% center';
     const body = add(b, 'span', '', 'cardBody');
@@ -488,6 +488,6 @@ if (token) {
   });
   if (latest.ok) track(await latest.json());
 } else {
-  cards($('#picks'), ['Paneer Tikka', 'Masala Dosa', 'Veg Biryani'].map(name => ({name})));
+  cards($('#picks'), ['Chilli Paneer', 'Masala Dosa', 'Veg Dum Biryani'].map(name => ({name})));
   if (invite) account('signup');
 }

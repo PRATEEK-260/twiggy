@@ -1,7 +1,7 @@
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-import {catalog, items} from './catalog.js';
+import {catalog, contest, items} from './catalog.js';
 import {norm, safe} from './commerce.js';
 import {current, describe, remember, resolve} from './context.js';
 import {plan} from './planner.js';
@@ -200,17 +200,31 @@ export async function chat(message, auth, port, state, send) {
       return await preview();
     }
     state(u => {u.suggestion = null});
-    const usual = /usual|repeat/.test(m) ? orders.find(o => !o.cancelled)?.items[0] : null;
+    const usual = /usual|repeat/.test(m) ?
+        orders.find(o => !o.cancelled && items.has(o.items[0]?.id))?.items[0] :
+        null;
     if (/usual|repeat/.test(m) && !usual) return 'No previous order yet. What would you like?';
     const target = swap ? m.split(/ for | with /).at(-1) : m;
-    const query = usual?.name || names.find(n => target.includes(n)) || proposal?.dish ||
-        proposal?.filters?.query ||
+    const requestedDish = target.match(/\b(?:chicken|paneer|egg|mutton) biryanis?\b/)
+                              ?.[0]
+                              .replace(/biryanis?$/, 'biryani');
+    const query = usual?.name || requestedDish || names.find(n => target.includes(n)) ||
+        proposal?.dish || proposal?.filters?.query ||
         target
             .match(
                 /\b(paneer|biryani|pizza|dosa|chicken|momos|noodles|idli|dal|rice|egg|fish|mutton|prawn|poha|khichdi)\b/)
             ?.[1];
     const {query: ignored, ...extra} = proposal?.filters || {};
     const f = {...filters, ...extra};
+    const cuisine =
+        m.match(/\b(chinese|north indian|south indian|desserts?|seafood|street food)\b/)?.[1];
+    if (cuisine) f.cuisine = cuisine;
+    const named = catalog.find(
+                      r => norm(r.city) === norm(profile.city) &&
+                          (' ' + m + ' ').includes(' ' + norm(r.name) + ' ')) ||
+        catalog.find(r => norm(r.city) === norm(profile.city) && m.includes(norm(r.name) + ','));
+    if (/\bfrom [^,]+? \d+(?:,|$)/.test(m) && !named)
+      return 'I could not find that restaurant in your city. Which other restaurant would you like?';
     for (const key of ['max_price', 'max_eta'])
       if (filters[key] != null) f[key] = Math.min(filters[key], extra[key] ?? Infinity);
     f.exclude_allergens =
@@ -244,11 +258,19 @@ export async function chat(message, auth, port, state, send) {
     state(u => {
       u.filters = f;
     });
-    if (!query && !swap && !action &&
+    if (!query && !swap && !action && !cuisine && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
         !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|usual|show me|options/.test(
             m))
       return 'What dish or flavour would you like?';
-    const quantity = usual?.quantity || proposal?.quantity ||
+    const portions = m.match(/\bfor (one|two|three|four|\d+)\b/)?.[1];
+    const servings = query && target.includes(query) &&
+        target.slice(0, target.indexOf(query))
+            .match(/\b(one|two|three|four|ek|do|teen|\d+)\s*$/)
+            ?.[1];
+    const quantity = usual?.quantity ||
+        ({one: 1, two: 2, three: 3, four: 4, ek: 1, do: 2, teen: 3})[servings] ||
+        Number(servings) || ({one: 1, two: 2, three: 3, four: 4})[portions] || Number(portions) ||
+        proposal?.quantity ||
         (swap ? old.quantity :
              /\b(one|two|three|four|ek|teen|do|\d+)\s+(?:portions?|servings?|paneer|dosa|masala|pizza|veg|chicken|biryani|idli)/
                  .test(m) ?
@@ -261,13 +283,23 @@ export async function chat(message, auth, port, state, send) {
       max_price: Math.max(0, Math.floor(limit / quantity)),
       ...(query ? {query} : {})
     };
-    const rid = usual?.restaurant_id || cart.items[0]?.restaurant_id ||
-        catalog.find(r => norm(r.city) === norm(profile.city) && m.includes(norm(r.name)))?.id;
+    const rid = usual?.restaurant_id || named?.id || cart.items[0]?.restaurant_id;
     const options = rid ?
         (await call('get_menu', {...args, restaurant_id: rid})).menu :
         (await call('search_restaurants', args)).restaurants.flatMap(r => r.matches);
+    if (contest && /\blight\b/.test(m))
+      options.sort((a, b) => a.spice - b.spice || a.prep - b.prep);
     const choice = options.find(x => (!swap || x.id !== old.id) && (!usual || x.id === usual.id));
-    if (!choice) return 'No safe match within your limits. Which dish should I try instead?';
+    if (!choice) {
+      if (contest && quantity > 1)
+        return 'No safe match for ' + quantity + ' servings in ' + profile.city + ' within ₹' +
+            Math.min(profile.budget, f.max_price ?? Infinity) +
+            '. Would you like a different dish?';
+      if (contest && cuisine)
+        return 'No safe match for ' + cuisine + ' in ' + profile.city +
+            ' within your limits. Which other cuisine should I try?';
+      return 'No safe match within your limits. Which dish should I try instead?';
+    }
     if (action === 'suggest' ||
         /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
             .test(m)) {
