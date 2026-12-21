@@ -101,7 +101,8 @@ app.get('/api/picks', (req, res) => res.json(state(req.uid, u => {
   const cart = run(u, 'view_cart', {});
   const candidates =
       run(u, 'search_restaurants', {
-        max_price: Math.max(0, u.profile.budget - cart.total)
+        max_price: Math.max(0, u.profile.budget - cart.total),
+        limit: 120
       }).restaurants.filter(r => !cart.items.length || r.id === cart.items[0].restaurant_id);
   const dishes =
       candidates.flatMap(r => r.matches.map(d => ({

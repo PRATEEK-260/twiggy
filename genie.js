@@ -5,6 +5,7 @@ import {catalog, contest, items} from './catalog.js';
 import {norm, safe, why} from './commerce.js';
 import {current, describe, remember, resolve} from './context.js';
 import {plan} from './planner.js';
+import {findRestaurant, near as nearWord, tokens} from './words.js';
 
 export async function connect(port, Authorization) {
   const client = new Client({name: 'genie', version: '1.0.0'});
@@ -38,6 +39,23 @@ export function fixTypos(text) {
 }
 const names = [...new Set(catalog.flatMap(r => r.menu.map(d => norm(d.name))))].sort(
     (a, b) => b.length - a.length);
+// Words that name food in this catalogue ("roll", "chaat", "biryani"), excluding words that
+// describe a diet or a size, so "veg" or "large" never narrow a search on their own.
+const generic = new Set(['veg', 'regular', 'large', 'combo', 'special', 'and', 'with']);
+const dishWords = [...new Set(catalog.flatMap(r => r.menu.flatMap(d => tokens(d.name))))].filter(
+    w => !generic.has(w) && !/^\d+$/.test(w));
+// A suggestion card for the UI: dish plus its restaurant (and the injection flag).
+function cardOf(d) {
+  const r = items.get(d.id).r;
+  return {
+    ...d,
+    restaurant_id: r.id,
+    restaurant: r.name,
+    rating: r.rating,
+    dish_rating: d.rating,
+    ...(r.description_flagged ? {flagged: true} : {})
+  };
+}
 export async function chat(message, auth, port, state, send) {
   const client = await connect(port, auth);
   async function call(name, args = {}) {
@@ -195,6 +213,23 @@ export async function chat(message, auth, port, state, send) {
         m.match(/\b(one|two|three|four|ek|do|teen|\d+)\b(?!(?:\s*(?:min|rupee|rs|₹)))/)?.[1];
     const qty =
         ({one: 1, two: 2, three: 3, four: 4, ek: 1, do: 2, teen: 3})[count] || Number(count);
+    if (edit && !old && !cart.items.length && ctx) {
+      // "make it two" right after a suggestion applies to the suggested dish.
+      const id = ctx.ids[ctx.focus ?? -1];
+      if (!id) {
+        const choices = ctx.ids.map(id => items.get(id)?.d.name).filter(Boolean);
+        return 'Which dish do you mean — ' + choices.join(', ') + '?';
+      }
+      const quantity = m.includes('do kar do') || m.includes('double') ? 2 : proposal?.quantity ?? qty;
+      if (!quantity) return 'How many servings would you like?';
+      const item = items.get(id);
+      const dish = item && (await call('get_menu', {...filters, restaurant_id: item.r.id})).menu.find(d => d.id === id);
+      if (!dish) return 'That dish is unavailable or outside your limits. Would you like another suggestion?';
+      if (quantity * dish.price > (filters.max_price ?? Infinity))
+        return 'That would exceed your ₹' + filters.max_price + ' limit. Would you like a cheaper option?';
+      await call('add_to_cart', {dish_id: id, quantity, set: true});
+      return await preview();
+    }
     if ((swap || edit || remove) && !old) return 'Which dish should I change?';
     if (remove) {
       const v = await call('add_to_cart', {dish_id: old.id, set: true, quantity: 0});
@@ -306,8 +341,7 @@ export async function chat(message, auth, port, state, send) {
       state(u => {u.filters = g});
       const r = items.get(choice.id).r;
       if (base.suggestion) {
-        const card = {...choice, restaurant: r.name, rating: r.rating,
-                      ...(r.description_flagged ? {flagged: true} : {})};
+        const card = cardOf(choice);
         state(u => {u.suggestion = remember([card], 0)});
         send({suggestions: [card], focus: choice.name});
         return 'Try ' + choice.name + ' from ' + r.name + ' for ₹' + choice.price + ' in ' +
@@ -318,29 +352,41 @@ export async function chat(message, auth, port, state, send) {
       return 'Changed ' + base.name + ' to ' + choice.name + '. ' + await preview();
     }
     state(u => {u.suggestion = null});
+    // Dish words in the message, skipping anything the user wants to avoid ("no egg").
+    function foodWords(text) {
+      const avoided = /\b(no|without|avoid|free|allerg)/.test(m) ?
+          tokens(m.split(/\b(?:no|without|avoid|free of|allergic to)\b/).slice(1).join(' ')) :
+          [];
+      const found = tokens(text)
+                        .filter(t => !avoided.includes(t) && t.length > 2)
+                        .map(t => dishWords.find(w => w === t) ||
+                                 (nearWord(t, dishWords) && dishWords.find(w => nearWord(t, [w]))))
+                        .filter(Boolean);
+      return [...new Set(found)].join(' ') || undefined;
+    }
     const usual = /usual|repeat/.test(m) ?
         orders.find(o => !o.cancelled && items.has(o.items[0]?.id))?.items[0] :
         null;
     if (/usual|repeat/.test(m) && !usual) return 'No previous order yet. What would you like?';
-    const target = swap ? m.split(/ for | with /).at(-1) : m;
+    const local = catalog.filter(r => norm(r.city) === norm(profile.city));
+    const named = findRestaurant(proposal?.restaurant || m, local) ||
+        (proposal?.restaurant ? null : findRestaurant(m, local));
+    // Words of the restaurant name are not dish words ("chaat corner 45" is not "chaat").
+    const strip = text => named ?
+        tokens(text).filter(t => !tokens(named.name).includes(t)).join(' ') :
+        text;
+    const target = strip(swap ? m.split(/ for | with /).at(-1) : m);
     const requestedDish = target.match(/\b(?:chicken|paneer|egg|mutton) biryanis?\b/)
                               ?.[0]
                               .replace(/biryanis?$/, 'biryani');
     const query = usual?.name || requestedDish || names.find(n => target.includes(n)) ||
         proposal?.dish || proposal?.filters?.query ||
-        target
-            .match(
-                /\b(paneer|biryani|pizza|dosa|chicken|momos|noodles|idli|dal|rice|egg|fish|mutton|prawn|poha|khichdi)\b/)
-            ?.[1];
+        foodWords(target);
     const {query: ignored, ...extra} = proposal?.filters || {};
     const f = {...filters, ...extra};
     const cuisine =
         m.match(/\b(chinese|north indian|south indian|desserts?|seafood|street food)\b/)?.[1];
     if (cuisine) f.cuisine = cuisine;
-    const named = catalog.find(
-                      r => norm(r.city) === norm(profile.city) &&
-                          (' ' + m + ' ').includes(' ' + norm(r.name) + ' ')) ||
-        catalog.find(r => norm(r.city) === norm(profile.city) && m.includes(norm(r.name) + ','));
     if (/\bfrom [^,]+? \d+(?:,|$)/.test(m) && !named)
       return 'I could not find that restaurant in your city. Which other restaurant would you like?';
     for (const key of ['max_price', 'max_eta'])
@@ -403,7 +449,8 @@ export async function chat(message, auth, port, state, send) {
                 1);
     // Explicit limits ("under 300") are hard. The profile budget is only a preference:
     // try to stay inside it, otherwise offer the cheapest safe match and warn in the preview.
-    const suggesting = action === 'suggest' ||
+    const ranking = /\b(best|top|highest rated|compare|which (?:restaurant|place))\b/.test(m);
+    const suggesting = action === 'suggest' || ranking ||
         /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
             .test(m);
     // Only adding a dish to a non-empty cart spends what is already in it.
@@ -474,12 +521,7 @@ export async function chat(message, auth, port, state, send) {
           return 'No safe match' + reason + (within ? ', and nothing else safe' + within : '') +
               '. What else would you like?';
         const r = items.get(other.id).r;
-        const card = {
-          ...other,
-          restaurant: r.name,
-          rating: r.rating,
-          ...(r.description_flagged ? {flagged: true} : {})
-        };
+        const card = cardOf(other);
         state(u => {u.suggestion = remember([card], 0)});
         send({suggestions: [card], focus: other.name});
         return 'No safe match' + reason + '. A safe option' + within + ' is ' + other.name +
@@ -492,31 +534,29 @@ export async function chat(message, auth, port, state, send) {
       return 'No safe match' + (within || ' within your limits') +
           '. Which dish should I try instead?';
     }
-    if (action === 'suggest' ||
-        /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
-            .test(m)) {
+    if (suggesting) {
+      // "best/top X" ranks by rating and lists up to five; never adds to the cart.
+      if (ranking) options.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || a.price - b.price);
       const seen = new Set();
       const suggestions = [];
       for (const d of options) {
-        if (seen.has(norm(d.name))) continue;
-        seen.add(norm(d.name));
-        const r = items.get(d.id).r;
-        suggestions.push({
-          ...d,
-          restaurant: r.name,
-          rating: r.rating,
-          ...(r.description_flagged ? {flagged: true} : {})
-        });
-        if (suggestions.length === 3) break;
+        const base = norm(d.name).replace(/ \(.*\)$/, '');
+        if (seen.has(base)) continue;
+        seen.add(base);
+        suggestions.push(cardOf(d));
+        if (suggestions.length === (ranking ? 5 : 3)) break;
       }
-      const list = suggestions.length > 1 &&
-          /options|choices|show me|suggestions|recommendations|(?:two|three|2|3) dishes/.test(m);
+      const list = suggestions.length > 1 && (ranking ||
+          /options|choices|show me|suggestions|recommendations|(?:two|three|2|3) dishes/.test(m));
       state(u => {u.suggestion = remember(suggestions, list ? null : 0)});
       send({suggestions, focus: list ? null : choice.name});
       if (!list && /tell me about|how much|how spicy|how long|what is|whats in/.test(m))
         return describe(choice) + ' Say “add it” to preview.';
       if (list)
-        return suggestions.map((d, i) => (i + 1) + '. ' + d.name + ' · ₹' + d.price).join('\n') +
+        return suggestions
+                   .map((d, i) => (i + 1) + '. ' + d.name + ' — ' + d.restaurant + ' · ★ ' +
+                            (d.dish_rating ?? d.rating ?? 0).toFixed(1) + ' · ₹' + d.price + ' · ' + d.eta + ' min')
+                   .join('\n') +
             '\nWhich one would you like?';
       return 'Try ' + choice.name + ' from ' + suggestions[0].restaurant + ' for ₹' + choice.price +
           ' in ' + choice.eta + ' min. Say “add it” to preview.';

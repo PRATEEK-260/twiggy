@@ -30,14 +30,16 @@ Copy the returned token into the Authorization header as `Bearer TOKEN`. In MCP 
 
 | Tool | Example arguments |
 |---|---|
-| search_restaurants | `{"min_spice":4,"max_price":299,"max_eta":30,"veg":true}` |
-| get_menu | `{"restaurant_id":"R001"}` |
+| search_restaurants | `{"min_spice":4,"max_price":299,"max_eta":30,"veg":true,"sort":"rating","limit":5}` |
+| get_menu | `{"restaurant_id":"R045","query":"chicken roll"}` |
 | add_to_cart | `{"dish_id":"D0001","quantity":1}` |
 | view_cart | `{}` |
 | preview_order | `{}` |
 | place_order | `{"confirmation_id":"ID_FROM_PREVIEW"}` |
 | track_order | `{}` for latest, or supply order_id |
 | cancel_order | `{"order_id":"ID_FROM_ORDER"}` |
+
+Search and menu results are sorted by `rating` (default), `eta` or `price`, and `limit` caps restaurants (default 10) or menu dishes (default 25). `query` matches whole words in the dish or restaurant name, allowing plurals and one-letter typos. Search lists each dish once per restaurant with a `variants` count (get_menu shows every size) and at most five dishes per restaurant (`more_matches` counts the rest). Without `max_price`, dishes above the user's usual budget are not listed but counted in `more_above_budget`. Dish output is compact: `diet`, `spice` (0-5) and `prep` (minutes) replace the dataset's duplicate fields.
 
 Use returned IDs. Search and menu also accept query, cuisine, min_rating, max_spice, diet and exclude_allergens. Prices are whole rupees. For absolute quantities use set=true, including zero for removal. Supply replace_dish_id for a swap. Only one restaurant is allowed per cart. Above ₹2,000 obtain a second approval and pass confirm_high_value=true. External clients must collect genuine user consent. The server can verify the ID and flag but cannot observe a human click in another assistant.
 

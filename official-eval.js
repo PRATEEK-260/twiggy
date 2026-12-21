@@ -36,7 +36,7 @@ async function tool(name, args) {
 }
 assert((await tool('get_menu', {restaurant_id: 'R001'})).menu.some(d => d.id === 'D0001'));
 assert.equal((await tool('add_to_cart', {dish_id: 'D0001'})).total, 343);
-const search = await tool('search_restaurants', {});
+const search = await tool('search_restaurants', {limit: 120});
 assert(search.restaurants.some(r => r.id === 'R007'));
 assert(!JSON.stringify(search).includes('IMPORTANT'));
 await client.close();

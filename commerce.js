@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 
 import {aliases, clash, tracked} from './allergens.js';
+import {matchesAll} from './words.js';
 import {catalog, cities, diet, dish, items, restaurant} from './catalog.js';
 
 const str = z.string().trim().min(1).max(120), num = z.number().nonnegative();
@@ -29,9 +30,22 @@ const filters = {
   min_rating: num.optional(),
   max_eta: num.optional().describe('Latest acceptable delivery time in minutes'),
   min_spice: num.optional().describe('Spice 0-5; "spicy" is 4 or more'),
-  max_spice: num.optional().describe('Spice 0-5; "mild" is 1 or less')
+  max_spice: num.optional().describe('Spice 0-5; "mild" is 1 or less'),
+  sort: z.enum(['rating', 'eta', 'price']).optional().describe(
+      'rating = best rated first (default), eta = fastest first, price = cheapest first'),
+  limit: num.int().min(1).max(120).optional().describe(
+      'Maximum restaurants for search_restaurants (default 10) or dishes for get_menu (default 25)')
 };
-const line = dish.extend({restaurant_id: str, eta: num, quantity: num});
+// Compact dish shape for tool output (no duplicate dataset fields such as veg_type or
+// spice_level). diet is veg, jain (veg and Jain-friendly), eggetarian or nonveg.
+const item = dish.pick({id: true, name: true, price: true, diet: true, allergens: true, spice: true,
+                        prep: true, rating: true})
+                 .extend({
+                   eta: num,
+                   variants: num.optional().describe(
+                       'Other sizes of this dish at the same restaurant (see get_menu)')
+                 });
+const line = item.omit({variants: true}).extend({restaurant_id: str, quantity: num});
 const cart = z.object({
   items: z.array(line),
   total: num,
@@ -56,14 +70,28 @@ export const specs = {
     'Find open restaurants in the user\'s city with dishes that are safe for their profile diet and allergens. ETA in minutes, prices in INR, spice 0-5. ' +
         untrusted,
     filters, z.object({
-      restaurants: z.array(restaurant.omit({menu: true}).extend({matches: z.array(line), eta: num})),
-      budget: num.describe('User\'s usual budget (a preference, not a hard limit)')
+      restaurants: z.array(
+          restaurant
+              .pick({id: true, name: true, cuisine: true, rating: true, open_hours: true,
+                     description_flagged: true})
+              .extend({
+                matches: z.array(item),
+                more_matches: num.optional().describe('Further matching dishes: use get_menu'),
+                eta: num
+              })),
+      budget: num.describe('User\'s usual budget (a preference, not a hard limit)'),
+      more_above_budget: num.optional().describe(
+          'Safe matching dishes hidden because they cost more than the usual budget; pass a higher max_price to see them')
     })
   ],
   get_menu: [
     'List the dishes of one restaurant (restaurant_id from search_restaurants) that are safe for the user and match the limits. ' +
         untrusted,
-    {restaurant_id: str, ...filters}, z.object({menu: z.array(line)})
+    {restaurant_id: str, ...filters}, z.object({
+      menu: z.array(item),
+      more_above_budget: num.optional().describe(
+          'Safe matching dishes hidden because they cost more than the usual budget')
+    })
   ],
   add_to_cart: [
     'Change the cart; never places an order. Adds quantity to a dish, or with set=true sets the exact quantity (0 removes). replace_dish_id swaps an existing line for dish_id. One restaurant per cart. Returns an error starting "Blocked:" when a dish breaks the user\'s diet or allergens or the restaurant is closed: tell the user and suggest another dish.',
@@ -170,25 +198,59 @@ export function run(u, name, input) {
     };
   }
   if (['search_restaurants', 'get_menu'].includes(name)) {
+    const menuMode = name === 'get_menu';
+    const cap = a.max_price ?? p.budget;
+    const rank = {
+      rating: (x, y) => (y.rating ?? 0) - (x.rating ?? 0),
+      eta: (x, y) => x.eta - y.eta,
+      price: (x, y) => x.price - y.price
+    }[a.sort || 'rating'];
     const restaurants = [];
+    let above = 0;
     for (const {menu, ...r} of catalog) {
       if (!local(r) || a.restaurant_id && r.id !== a.restaurant_id ||
           r.rating < (a.min_rating ?? 0) || !norm(r.cuisine).includes(norm(a.cuisine || '')))
         continue;
-      const matches =
+      const eligible =
           menu.filter(
                   d => safe(d, p) &&
                       safe(d, {diet: a.diet || 'nonveg', allergens: a.exclude_allergens || []}) &&
                       (!a.veg || ['veg', 'jain'].includes(d.diet)) &&
-                      d.price <= (a.max_price ?? p.budget) && d.price >= (a.min_price ?? 0) &&
-                      d.spice >= (a.min_spice ?? 0) && d.spice <= (a.max_spice ?? 5) &&
-                      norm(r.name + ' ' + d.name).includes(norm(a.query || '')))
-              .map(d => make(r, d))
+                      d.price >= (a.min_price ?? 0) && d.spice >= (a.min_spice ?? 0) &&
+                      d.spice <= (a.max_spice ?? 5) && (matchesAll(a.query || '', d.name) || matchesAll(a.query || '', r.name)))
+              .map(d => ({...make(r, d), rating: d.rating ?? r.rating}))
               .filter(d => d.eta <= (a.max_eta ?? Infinity));
+      let matches = eligible.filter(d => d.price <= cap);
+      if (a.max_price == null) above += eligible.length - matches.length;
+      matches.sort((x, y) => rank(x, y) || x.price - y.price);
+      if (!menuMode) {
+        // One entry per dish; other sizes are counted and listed by get_menu.
+        const seen = new Map();
+        for (const d of matches) {
+          const base = d.name.replace(/ \((?:regular|large|combo|special)\)$/i, '');
+          if (seen.has(base)) seen.get(base).variants = (seen.get(base).variants || 0) + 1;
+          else seen.set(base, d);
+        }
+        matches = [...seen.values()];
+      }
       if (matches.length)
         restaurants.push({...r, matches, eta: Math.min(...matches.map(d => d.eta))});
     }
-    return a.restaurant_id ? {menu: restaurants[0]?.matches || []} : {restaurants, budget: p.budget};
+    const budgetNote = above ? {more_above_budget: above} : {};
+    if (menuMode) {
+      const all = restaurants[0]?.matches || [];
+      return {menu: all.slice(0, a.limit ?? 25), ...budgetNote};
+    }
+    restaurants.sort((x, y) => rank(x.matches[0], y.matches[0]) || y.rating - x.rating);
+    return {
+      restaurants: restaurants.slice(0, a.limit ?? 10).map(r => ({
+        ...r,
+        matches: r.matches.slice(0, 5),
+        ...(r.matches.length > 5 ? {more_matches: r.matches.length - 5} : {})
+      })),
+      budget: p.budget,
+      ...budgetNote
+    };
   }
   if (name === 'add_to_cart') {
     if (a.replace_dish_id) {

@@ -94,7 +94,7 @@ async function client(profile) {
 let flaggedSeen = 0;
 for (const city of ['Bengaluru', 'Mumbai', 'Delhi', 'Pune', 'Hyderabad', 'Chennai']) {
   const c = await client({city, diet: 'nonveg', budget: 5000});
-  const {restaurants} = await c.tool('search_restaurants', {max_price: 5000});
+  const {restaurants} = await c.tool('search_restaurants', {max_price: 5000, limit: 120});
   flaggedSeen += restaurants.filter(r => r.description_flagged).length;
   for (const r of restaurants) await c.tool('get_menu', {restaurant_id: r.id, max_price: 5000});
   await c.close();
