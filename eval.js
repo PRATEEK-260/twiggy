@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {run} from './commerce.js';
 import {connect} from './genie.js';
 
+for (const k of ["LLM_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
 if (!process.env.NETWORK) await import('./harness.js');
 const server = process.env.NETWORK &&
     spawn(process.execPath, ['server.js'],

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 
 delete process.env.LLM_API_KEY;
+for (const k of ["GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
 delete process.env.TWIGGY_FIXTURES;
 delete process.env.CATALOG;
 await import('./harness.js');

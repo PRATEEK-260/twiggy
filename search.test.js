@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 
 delete process.env.LLM_API_KEY;
+for (const k of ["GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
 delete process.env.TWIGGY_FIXTURES;
 delete process.env.CATALOG;
 await import('./harness.js');
@@ -141,6 +142,17 @@ auth = await token();
 await post('chat', auth, {message: 'get me a roll from that chaat corner place, 45 on the board'});
 cart = await post('view_cart', auth, {});
 assert(cart.items[0]?.restaurant_id === 'R045' && cart.items[0].quantity === 1, JSON.stringify(cart.items));
+// A cuisine the user never said is dropped (58a4b8 bug 4).
+globalThis.fetch = (url, init) => String(url).startsWith('https://mock.invalid/') ?
+    Promise.resolve(Response.json({choices: [{message: {tool_calls: [{function: {
+      name: 'plan_meal',
+      arguments: JSON.stringify({action: 'suggest', dish: 'chicken', filters: {query: 'chicken', cuisine: 'North Indian'}})
+    }}]}}]})) :
+    http(url, init);
+auth = await token();
+const best2 = await post('chat', auth, {message: 'best restaurant for chicken'});
+assert(!best2.tools.some(t => t.args?.cuisine), JSON.stringify(best2.tools));
+assert.match(best2.text, /Which one would you like\?/);
 globalThis.fetch = http;
 delete process.env.LLM_API_KEY;
 console.log('Passed Genie best-lists, restaurant by name, make it two after a suggestion, planner restaurant field');

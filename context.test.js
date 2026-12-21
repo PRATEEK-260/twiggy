@@ -6,6 +6,7 @@ import {catalog} from './catalog.js';
 import {current, resolve} from './context.js';
 
 delete process.env.LLM_API_KEY;
+for (const k of ["GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
 async function api(path, token, body = {}) {
   const response = await fetch('http://localhost:3000/api/' + path, {
     method: path === 'context' ? 'GET' : 'POST',

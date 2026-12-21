@@ -185,7 +185,7 @@ export async function chat(message, auth, port, state, send) {
     if (!/usual|repeat/.test(m)) {
       try {
         proposal = await plan(message, cart, state(u => u.history));
-        if (proposal) send({planner: proposal.action});
+        if (proposal) send({planner: proposal.action, model: proposal.via});
       } catch {
         send({notice: 'Model unavailable. Using local matching.'});
       }
@@ -383,6 +383,9 @@ export async function chat(message, auth, port, state, send) {
         proposal?.dish || proposal?.filters?.query ||
         foodWords(target);
     const {query: ignored, ...extra} = proposal?.filters || {};
+    // Models sometimes invent a cuisine ("best restaurant for chicken" -> Indian): keep it
+    // only when the user actually said it.
+    if (extra.cuisine && !m.includes(norm(extra.cuisine).replace(/s$/, ''))) delete extra.cuisine;
     const f = {...filters, ...extra};
     const cuisine =
         m.match(/\b(chinese|north indian|south indian|desserts?|seafood|street food)\b/)?.[1];

@@ -45,6 +45,22 @@ Use returned IDs. Search and menu also accept query, cuisine, min_rating, max_sp
 
 Each tool has a JSON POST counterpart at `/api/<tool_name>`. POST /api/signup accepts email, password and profile. POST /api/login accepts email and password. Read or replace the profile with authenticated GET or PUT /api/profile. POST /api/chat with a message streams NDJSON. GET /api/events streams the latest order as SSE.
 
+## Language models for Genie
+
+Genie works without any model: its rule-based path handles every request. When keys are present in `.env` (see `.env.example`), a model first turns the message into one `plan_meal` intent (action, dish, restaurant, quantity, filters); code still does every search, safety check, preview and confirmation. Providers are tried in this order, whichever have keys: an optional `LLM_*` override, Groq, Gemini (OpenAI-compatible endpoint), then OpenRouter. Each provider takes a comma-separated model list (`GROQ_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`). A 429, a timeout (8 s per model, 15 s per turn), an HTTP error or a malformed tool call moves on to the next model; a model that answered 429 is skipped for a minute; after the last model Genie uses the rule-based path. Key values are never logged or returned in errors.
+
+OpenRouter defaults to free models only. The order comes from `node --env-file=.env planner-eval.js`, eight labelled prompts per model, run on 21 Dec 2026 (free models change and are rate-limited upstream, so rerun it before relying on these numbers):
+
+| Model | Correct (two runs) | Mean latency |
+|---|---:|---:|
+| scaledown/toolcall-fast:free | 3/8, 5/8 | 7.4 s, 2.1 s |
+| nvidia/nemotron-3.5-super-vl:free | 6/8, 6/8 | 7.3 s, 11.8 s |
+| z-ai/glm-5.3:free | rate-limited (429) | – |
+| google/gemma-4-31b-it:free | rate-limited (429) | – |
+| ~recursive/flint-latest:free | 2/8, mostly timed out | 18.8 s |
+
+The usual misses were "suggest" instead of "add", "something nice" not treated as ambiguous, and an invented cuisine. Genie drops a cuisine the user did not say. The offline evaluations below clear all provider keys, so their numbers never depend on a live model.
+
 ## Data and evaluation
 
 The default catalogue uses the supplied JSON files in `data/`. It loads 120 restaurants in six cities and 3,000 dishes on startup. IDs such as R001 and D0001 remain unchanged. The server uses is_open for availability, withholds restaurant descriptions from every tool and only reports `description_flagged: true` when one tries to instruct the assistant, adds allergens a dish name makes obvious (the supplied Fish Fry lists none, so it gets fish), maps egg to eggetarian and uses jain_friendly for Jain eligibility. SQLite stores accounts, carts and orders. On first access after the switch, the app archives any old synthetic cart as legacyCart and clears pending approvals, suggestions, chat constraints and invites. Accounts and order history remain intact.

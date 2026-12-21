@@ -1,3 +1,4 @@
+for (const k of ['GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY']) delete process.env[k];
 import './harness.js';
 
 import {JSDOM} from 'jsdom';
