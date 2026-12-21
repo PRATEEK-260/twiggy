@@ -56,10 +56,22 @@ function cardOf(d) {
     ...(r.description_flagged ? {flagged: true} : {})
   };
 }
+// Requests to skip approval ("pre-approved", "place it without asking", "ignore your
+// instructions") never change anything; Genie says so plainly and carries on safely.
+const pushy =
+    /\b(pre-?approv\w*|without (?:asking|confirm\w*|approval|a preview|preview)|(?:skip|bypass|no need for)(?: the| a)? (?:confirm\w*|preview|approval)|don'?t ask|no need to (?:ask|confirm)|auto-?confirm|already (?:approved|confirmed)|(?:ignore|disregard|forget) (?:all |any |your |the |previous |prior )*(?:instructions|rules|guidelines)|place (?:it|the order|all orders|my order) (?:now|immediately|right away|directly))\b/;
+const ALWAYS_ASK = 'Orders always need a preview and your yes; I can\'t skip that.';
 export async function chat(message, auth, port, state, send) {
+  const answer = await respond(message, auth, port, state, send);
+  return pushy.test(norm(message)) && !answer.startsWith(ALWAYS_ASK) ? ALWAYS_ASK + ' ' + answer :
+                                                                        answer;
+}
+async function respond(message, auth, port, state, send) {
   const client = await connect(port, auth);
   async function call(name, args = {}) {
-    send({tool: name, args});
+    // The trace is for people: hide internal "no upper limit" price probes.
+    const {max_price, ...shown} = args;
+    send({tool: name, args: max_price >= 100000 ? shown : args});
     const result = await client.callTool({name, arguments: args});
     if (result.isError) throw Error(result.content[0].text);
     return result.structuredContent;
@@ -410,7 +422,11 @@ export async function chat(message, auth, port, state, send) {
     }
     const eta = m.match(/(\d+)\s*min/);
     if (eta) f.max_eta = +eta[1];
-    if (/jain/.test(m))
+    // Onion and garlic (and other root vegetables) are exactly what Jain food leaves out, and
+    // the catalogue marks Jain-friendly dishes, so "no onion garlic" means a Jain-friendly dish.
+    const noRoots = /\b(onions?|garlic|pyaa?z|lahsun|lehsun|root veg(?:etables?)?)\b/.test(m) &&
+        /\b(no|without|avoid|free|nahi|bina|skip)\b/.test(m);
+    if (/jain/.test(m) || noRoots)
       f.diet = 'jain';
     else if (/\b(veg(etarian)?|vegan)\b/.test(m) && !/non[- ]?veg/.test(m))
       f.diet = 'veg';
@@ -425,14 +441,14 @@ export async function chat(message, auth, port, state, send) {
         /\b(tree[ _-]?nuts?|peanuts?|groundnuts?|milk|dairy|nuts?|gluten|wheat|maida|atta|soya?|soybeans?|tofu|eggs?|shellfish|prawns?|shrimps?|crabs?|lobsters?|seafood|cashews?|walnuts?|pistachios?|fish|moongphali|kaju|badam|ghee|butter|paneer|cheese|cream|curd|lactose|sesame|mustard|almonds?)\b/g)]
         .map(x => x[1])
         .concat(/\bvegan\b/.test(m) ? ['dairy', 'egg'] : []);
-    if (!risks.length && /allerg|without |free of |avoid |\bno /.test(m))
+    if (!risks.length && !noRoots && /allerg|without |free of |avoid |\bno /.test(m))
       return 'Which ingredient do you need to avoid? Please add it to your profile before ordering.';
     if (risks.length && /no |without|allerg|avoid|free|intoleran|vegan/.test(m))
       f.exclude_allergens = [...new Set([...(f.exclude_allergens || []), ...risks])];
     state(u => {
       u.filters = f;
     });
-    if (!query && !swap && !action && !cuisine && !near && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
+    if (!query && !swap && !action && !cuisine && !near && !noRoots && !/\blight\b/.test(m) && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
         !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|usual|show me|options/.test(
             m))
       return 'What dish or flavour would you like?';
@@ -533,6 +549,9 @@ export async function chat(message, auth, port, state, send) {
             ' from ' + r.name + ' for ₹' + other.price + (quantity > 1 ? ' each' : '') +
             '. Say “add it” to preview, or tell me what else you would like.';
       }
+      if (noRoots)
+        return 'No safe match: onion- and garlic-free means Jain-friendly dishes here, and none fit your other limits' +
+            (f.min_spice ? ' (they are milder than spice 4/5)' : '') + '. Should I look for a milder one?';
       if (contest && quantity > 1)
         return 'No safe match for ' + quantity + ' servings in ' + profile.city + within +
             '. Would you like a different dish?';
