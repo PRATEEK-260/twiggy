@@ -1,6 +1,6 @@
 # Architecture
 
-Genie in the browser sends a message to Express. The server runs a dialogue policy with an optional model planner and an SDK client that calls /mcp with the user's bearer token. The stateless MCP server and REST routes use the same Zod schemas and commerce functions. The catalogue is validated once at startup. Restaurant descriptions and dish names pass through `untrusted.js`: sentences that read like instructions to an assistant are replaced with a visible marker and the restaurant is flagged, so tools never return the raw text. Genie shows a badge on flagged restaurants. Names are rendered as text. No catalogue content is interpreted as executable instructions.
+Genie in the browser sends a message to Express. The server runs a dialogue policy with an optional model planner and an SDK client that calls /mcp with the user's bearer token. The stateless MCP server and REST routes use the same Zod schemas and commerce functions. The catalogue is validated once at startup. Restaurant descriptions never leave the server, because a word list cannot catch every rewording of an injection; `untrusted.js` only decides `description_flagged`. Dish and restaurant names pass through the same filter after NFKC normalization and removal of invisible characters, so the checked string is the returned string. Genie shows a badge on flagged restaurants. Names are rendered as text. No catalogue content is interpreted as executable instructions.
 
 ## Identity and consistency
 

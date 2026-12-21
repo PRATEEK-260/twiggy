@@ -17,7 +17,12 @@ const instructionLike = [
   /<\/?\s*(system|instructions?|prompt)\b|\[\/?inst\]|```/i
 ];
 export function sanitize(text = '') {
-  const clean = String(text).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e]/g, ' ')
+  // Normalize first, so the string that is checked is exactly the string that is returned.
+  const clean = String(text)
+                    .normalize('NFKC')
+                    .replace(/[\t\n\v\f\r\u0085\u2028\u2029]/g, ' ')
+                    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')
+                    .replace(/[<>`]/g, '')
                     .replace(/\s+/g, ' ')
                     .trim()
                     .slice(0, 400);
@@ -30,5 +35,5 @@ export function sanitize(text = '') {
     } else
       parts.push(sentence);
   }
-  return {text: parts.join(' ').replace(/[<>`]/g, ''), flagged};
+  return {text: parts.join(' '), flagged};
 }

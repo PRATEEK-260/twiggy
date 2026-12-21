@@ -60,7 +60,6 @@ export const restaurant = z.object({
   cuisine: z.string(),
   open_hours: z.string().optional(),
   price_band: z.number().optional(),
-  description: z.string().optional(),
   description_flagged: z.boolean().optional(),
   menu: z.array(dish)
 });
@@ -100,14 +99,13 @@ function seed() {
           })));
 }
 export const contest = !process.env.CATALOG && process.env.TWIGGY_FIXTURES !== '1';
-// Catalogue text is untrusted: sanitize it once at load so no tool can echo the raw text.
-function harden(r) {
-  const {text, flagged} = sanitize(r.description);
+// Catalogue text is untrusted. Descriptions never leave the server (a word list cannot
+// catch every rewording); only a flag says whether one contained instructions.
+function harden({description, ...r}) {
   return {
     ...r,
     name: sanitize(r.name).text,
-    description: text,
-    description_flagged: flagged,
+    description_flagged: sanitize(description).flagged,
     menu: r.menu.map(d => ({
                        ...d,
                        name: sanitize(d.name).text,
@@ -118,10 +116,10 @@ function harden(r) {
 export const catalog =
     z.array(restaurant)
         .parse(
-            process.env.CATALOG ? JSON.parse(fs.readFileSync(process.env.CATALOG)) :
-                contest         ? loadContest() :
-                                  seed())
-        .map(harden);
+            (process.env.CATALOG ? JSON.parse(fs.readFileSync(process.env.CATALOG)) :
+                 contest         ? loadContest() :
+                                   seed())
+                .map(harden));
 export const items = new Map(catalog.flatMap(r => r.menu.map(d => [d.id, {r, d}])));
 if (items.size !== catalog.reduce((n, r) => n + r.menu.length, 0) ||
     new Set(catalog.map(r => r.id)).size !== catalog.length)
