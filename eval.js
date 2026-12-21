@@ -42,8 +42,12 @@ try {
   }
   assert.equal((await ca.listTools()).tools.length, 8);
   assert.equal((await fetch(url + '/mcp', {method: 'POST'})).status, 401);
-  for (const dish_id of ['d15', 'd20', 'd475', 'd500', 'd23'])
+  for (const dish_id of ['d15', 'd20', 'd475', 'd500'])
     await tool('add_to_cart', {dish_id}, true);
+  // Profile budget is a preference: over-budget carts are allowed but carry a warning.
+  const over = await tool('add_to_cart', {dish_id: 'd23'});
+  assert.match(over.warnings.join(' '), /above your usual budget of ₹500/);
+  await tool('add_to_cart', {dish_id: 'd23', set: true, quantity: 0});
   await tool('add_to_cart', {dish_id: 'd0'});
   assert.equal((await tool('view_cart', {}, false, cb)).items.length, 0);
   const first = await tool('preview_order');

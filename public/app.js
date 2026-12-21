@@ -353,6 +353,11 @@ function cards(box, dishes) {
         (item.id ? 'Add ' : 'Request ') + item.name + (item.price ? ' for ₹' + item.price : '') +
             (item.allergens?.length ? ', contains ' + item.allergens.join(', ') : ''));
     if (item.restaurant) add(body, 'small', item.restaurant + ' · ★ ' + item.rating.toFixed(1));
+    if (item.flagged) {
+      const flag = add(body, 'small', '⚠ Listing text ignored', 'flag');
+      flag.title = 'This restaurant’s description contained instructions to the assistant. ' +
+          'Twiggy removed them and does not follow them.';
+    }
     if (item.price)
       add(body, 'small', '₹' + item.price + ' · ' + item.eta + ' min · ' + item.diet, 'price');
     if (item.allergens?.length) add(body, 'small', 'Contains ' + item.allergens.join(', '));

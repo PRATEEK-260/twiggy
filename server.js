@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 import {z} from 'zod';
 
 import {contest, items} from './catalog.js';
-import {check, profile, run, specs} from './commerce.js';
+import {check, instructions, profile, run, specs} from './commerce.js';
 import {current} from './context.js';
 import {chat} from './genie.js';
 import {groups} from './groups.js';
@@ -104,7 +104,12 @@ app.get('/api/picks', (req, res) => res.json(state(req.uid, u => {
         max_price: Math.max(0, u.profile.budget - cart.total)
       }).restaurants.filter(r => !cart.items.length || r.id === cart.items[0].restaurant_id);
   const dishes =
-      candidates.flatMap(r => r.matches.map(d => ({...d, restaurant: r.name, rating: r.rating})));
+      candidates.flatMap(r => r.matches.map(d => ({
+                       ...d,
+                       restaurant: r.name,
+                       rating: r.rating,
+                       ...(r.description_flagged ? {flagged: true} : {})
+                     })));
   const preferred = contest ? (morning ? ['Masala Dosa', 'Idli Sambar', 'Rava Upma'] :
                                          ['Chilli Paneer', 'Veg Dum Biryani', 'Masala Dosa']) :
       morning               ? ['Masala Dosa', 'Idli', 'Poha'] :
@@ -128,7 +133,7 @@ app.get('/api/context', (req, res) => res.json(state(req.uid, u => {
     if (!item) return null;
     const r = item.r;
     const d = run(u, 'get_menu', {...u.filters, restaurant_id: r.id}).menu.find(d => d.id === id);
-    return d ? {...d, restaurant: r.name, rating: r.rating} : null;
+    return d ? {...d, restaurant: r.name, rating: r.rating, ...(r.description_flagged ? {flagged: true} : {})} : null;
   });
   if (suggestions.some(d => !d)) {
     u.suggestion = null;
@@ -148,7 +153,7 @@ app.put('/api/profile', (req, res) => res.json(state(req.uid, u => {
 for (const name of Object.keys(specs))
   app.post('/api/' + name, (req, res) => res.json(execute(req, name, req.body)));
 app.post('/mcp', async (req, res) => {
-  const server = new McpServer({name: 'twiggy', version: '1.0.0'});
+  const server = new McpServer({name: 'twiggy', version: '1.0.0'}, {instructions});
   for (const [name, [description, inputSchema, out]] of Object.entries(specs)) {
     server.registerTool(
         name, {description, inputSchema: z.strictObject(inputSchema), outputSchema: out},

@@ -64,8 +64,14 @@ assert.equal((await cart(c))[0].name, 'Masala Dosa');
 assert.equal((await cart(c))[0].quantity, 2);
 const d = await user({budget: 150});
 await chat(d, 'recommend paneer tikka');
-assert.match((await chat(d, 'add two of it')).text, /budget/);
+// Over the profile budget: Genie previews with a warning and still waits for yes.
+const over = await chat(d, 'add two of it');
+assert.match(over.text, /above your usual budget of ₹150.*Say yes/);
+assert(!over.text.includes('Order placed'));
+assert.equal((await cart(d))[0].quantity, 2);
+await chat(d, 'remove paneer tikka');
 assert.equal((await cart(d)).length, 0);
+await chat(d, 'recommend paneer tikka');
 catalog[0].open = false;
 try {
   assert.match((await chat(d, 'add it')).text, /unavailable/);

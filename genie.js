@@ -2,7 +2,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 import {catalog, contest, items} from './catalog.js';
-import {norm, safe} from './commerce.js';
+import {norm, safe, why} from './commerce.js';
 import {current, describe, remember, resolve} from './context.js';
 import {plan} from './planner.js';
 
@@ -85,9 +85,13 @@ export async function chat(message, auth, port, state, send) {
           };
       });
       send({cart: v});
+      const notes = [
+        ...(v.warnings || []),
+        ...v.requires_extra_confirmation ? ['Orders above ₹2,000 need two approvals.'] : []
+      ];
       return v.items.map(x => x.quantity + ' × ' + x.name).join(', ') + ' from ' + v.restaurant +
-          ' · ₹' + v.total + ' · ' + v.eta + ' min to ' + v.address +
-          '. Place this order? Say yes to confirm.';
+          ' · ₹' + v.total + ' · ' + v.eta + ' min to ' + v.address + '. ' +
+          notes.map(n => n + ' ').join('') + 'Place this order? Say yes to confirm.';
     }
     const cart = await call('view_cart');
     send({cart});
@@ -127,9 +131,9 @@ export async function chat(message, auth, port, state, send) {
         send({focus: dish.name});
         return describe(dish) + ' Say “add it” to preview.';
       }
-      if (cart.total + ref.quantity * dish.price >
-          Math.min(profile.budget, filters.max_price ?? Infinity))
-        return 'That would exceed your budget. Would you like a cheaper option?';
+      if (cart.total + ref.quantity * dish.price > (filters.max_price ?? Infinity))
+        return 'That would exceed your ₹' + filters.max_price +
+            ' limit. Would you like a cheaper option?';
       await call('add_to_cart', {dish_id: id, quantity: ref.quantity});
       return await preview();
     }
@@ -174,7 +178,7 @@ export async function chat(message, auth, port, state, send) {
           m.includes('double')                 ? old.quantity * 2 :
                                                  proposal?.quantity ?? qty;
       if (!quantity) return 'How many servings would you like?';
-      const cap = Math.min(profile.budget, filters.max_price ?? Infinity);
+      const cap = filters.max_price ?? Infinity;
       const remaining = cap - cart.total + old.quantity * old.price;
       if (quantity * old.price > remaining) {
         const {menu} = await call('get_menu', {
@@ -194,7 +198,7 @@ export async function chat(message, auth, port, state, send) {
               '. Would you like to swap for ' + quantity + ' × ' + cheaper.name + ' at ₹' +
               (quantity * cheaper.price) + ' instead? Say “swap it” to change the dish.';
         }
-        return 'That exceeds your budget. How many servings would you like?';
+        return 'That exceeds your ₹' + cap + ' limit. How many servings would you like?';
       }
       await call('add_to_cart', {dish_id: old.id, quantity, set: true});
       return await preview();
@@ -240,7 +244,7 @@ export async function chat(message, auth, port, state, send) {
     if (eta) f.max_eta = +eta[1];
     if (/jain/.test(m))
       f.diet = 'jain';
-    else if (/\bveg(etarian)?\b/.test(m) && !/non[- ]?veg/.test(m))
+    else if (/\b(veg(etarian)?|vegan)\b/.test(m) && !/non[- ]?veg/.test(m))
       f.diet = 'veg';
     if (/less spicy|mild|not spicy|kam teekha/.test(m)) {
       delete f.min_spice;
@@ -249,11 +253,13 @@ export async function chat(message, auth, port, state, send) {
       f.min_spice = 4;
       delete f.max_spice;
     }
-    const risks = m.match(
-        /\b(peanuts?|groundnuts?|milk|dairy|nuts?|gluten|wheat|soy|eggs?|shellfish|cashews?|fish|moongphali|kaju|badam|ghee|lactose|sesame|mustard|almonds?)\b/g);
-    if (!risks && /allerg|without |free of |avoid |\bno /.test(m))
+    const risks = [...m.matchAll(
+        /\b(tree[ _-]?nuts?|peanuts?|groundnuts?|milk|dairy|nuts?|gluten|wheat|maida|atta|soya?|soybeans?|tofu|eggs?|shellfish|prawns?|shrimps?|crabs?|lobsters?|seafood|cashews?|walnuts?|pistachios?|fish|moongphali|kaju|badam|ghee|butter|paneer|cheese|cream|curd|lactose|sesame|mustard|almonds?)\b/g)]
+        .map(x => x[1])
+        .concat(/\bvegan\b/.test(m) ? ['dairy', 'egg'] : []);
+    if (!risks.length && /allerg|without |free of |avoid |\bno /.test(m))
       return 'Which ingredient do you need to avoid? Please add it to your profile before ordering.';
-    if (risks && /no |without|allerg|avoid|free/.test(m))
+    if (risks.length && /no |without|allerg|avoid|free|intoleran|vegan/.test(m))
       f.exclude_allergens = [...new Set([...(f.exclude_allergens || []), ...risks])];
     state(u => {
       u.filters = f;
@@ -276,29 +282,88 @@ export async function chat(message, auth, port, state, send) {
                  .test(m) ?
                 qty :
                 1);
-    const limit = Math.min(profile.budget, f.max_price ?? Infinity) - cart.total +
-        (swap ? old.quantity * old.price : 0);
-    const args = {
-      ...f,
-      max_price: Math.max(0, Math.floor(limit / quantity)),
-      ...(query ? {query} : {})
-    };
+    // Explicit limits ("under 300") are hard. The profile budget is only a preference:
+    // try to stay inside it, otherwise offer the cheapest safe match and warn in the preview.
+    const room = cap => Math.max(
+        0,
+        Math.floor(
+            Math.min(cap, 1e6) - cart.total + (swap ? old.quantity * old.price : 0)) /
+            quantity);
+    const hard = f.max_price ?? Infinity;
     const rid = usual?.restaurant_id || named?.id || cart.items[0]?.restaurant_id;
-    const options = rid ?
-        (await call('get_menu', {...args, restaurant_id: rid})).menu :
-        (await call('search_restaurants', args)).restaurants.flatMap(r => r.matches);
-    if (contest && /\blight\b/.test(m))
-      options.sort((a, b) => a.spice - b.spice || a.prep - b.prep);
-    const choice = options.find(x => (!swap || x.id !== old.id) && (!usual || x.id === usual.id));
+    async function find(cap) {
+      const args = {...f, max_price: Math.floor(room(cap)), ...(query ? {query} : {})};
+      const options = rid ?
+          (await call('get_menu', {...args, restaurant_id: rid})).menu :
+          (await call('search_restaurants', args)).restaurants.flatMap(r => r.matches);
+      if (contest && /\blight\b/.test(m))
+        options.sort((a, b) => a.spice - b.spice || a.prep - b.prep);
+      return options.filter(x => (!swap || x.id !== old.id) && (!usual || x.id === usual.id));
+    }
+    let options = await find(Math.min(profile.budget, hard));
+    if (!options.length && hard > profile.budget)
+      options = (await find(hard)).sort((a, b) => a.price - b.price);
+    const choice = options[0];
     if (!choice) {
+      const within = Number.isFinite(hard) ? ' within ₹' + hard : '';
+      // Say plainly when the city has no such dish or cuisine at all, and offer one safe option.
+      const local = catalog.filter(r => r.open && norm(r.city) === norm(profile.city));
+      const missing = cuisine &&
+              !local.some(r => norm(r.cuisine).includes(norm(cuisine).replace(/s$/, ''))) ?
+          cuisine + ' restaurants' :
+          query && !rid && !local.some(r => r.menu.some(d => norm(d.name).includes(query))) ?
+          query :
+          null;
+      // When every local dish with that name breaks a diet or allergen rule, say which rule.
+      const extra = {diet: f.diet || 'nonveg', allergens: f.exclude_allergens || []};
+      const sameName = query && !missing ?
+          local.filter(r => !rid || r.id === rid)
+              .flatMap(r => r.menu.filter(d => norm(d.name).includes(query))) :
+          [];
+      const reasons = sameName.map(d => why(d, profile) || why(d, extra));
+      // Prefer the allergen reason of a dish that fits the diet ("contains tree nut").
+      const reason0 = reasons.find(r => / contains /.test(r)) || reasons[0];
+      const blocked = sameName.length && reasons.every(Boolean) ?
+          reason0.replace(/ \((regular|large|combo|special)\)/i, '') +
+              (/ contains /.test(reason0) ? ', which you avoid' : '') :
+          null;
+      if (missing || cuisine || blocked) {
+        const reason = missing ? ': Twiggy has no ' + missing + ' open in ' + profile.city :
+            blocked            ? ': ' + blocked :
+                                 ' for ' + cuisine + ' within your limits';
+        const {cuisine: _, query: __, ...rest} = f;
+        const alternatives = async cap =>
+            (await call('search_restaurants', {...rest, max_price: Math.floor(room(cap))}))
+                .restaurants.flatMap(r => r.matches);
+        let pool = await alternatives(Math.min(profile.budget, hard));
+        if (!pool.length && hard > profile.budget)
+          pool = (await alternatives(hard)).sort((a, b) => a.price - b.price);
+        // Prefer dishes sharing a word with the request ("chicken" for chicken biryani).
+        const words = norm(query || '').split(' ').filter(w => w.length > 3);
+        const score = d => words.filter(w => norm(d.name).includes(w)).length;
+        const other = pool.map((d, i) => [d, i])
+                          .sort(([a, i], [b, j]) => score(b) - score(a) || i - j)[0]?.[0];
+        if (!other)
+          return 'No safe match' + reason + (within ? ', and nothing else safe' + within : '') +
+              '. What else would you like?';
+        const r = items.get(other.id).r;
+        const card = {
+          ...other,
+          restaurant: r.name,
+          rating: r.rating,
+          ...(r.description_flagged ? {flagged: true} : {})
+        };
+        state(u => {u.suggestion = remember([card], 0)});
+        send({suggestions: [card], focus: other.name});
+        return 'No safe match' + reason + '. A safe option' + within + ' is ' + other.name +
+            ' from ' + r.name + ' for ₹' + other.price + (quantity > 1 ? ' each' : '') +
+            '. Say “add it” to preview, or tell me what else you would like.';
+      }
       if (contest && quantity > 1)
-        return 'No safe match for ' + quantity + ' servings in ' + profile.city + ' within ₹' +
-            Math.min(profile.budget, f.max_price ?? Infinity) +
+        return 'No safe match for ' + quantity + ' servings in ' + profile.city + within +
             '. Would you like a different dish?';
-      if (contest && cuisine)
-        return 'No safe match for ' + cuisine + ' in ' + profile.city +
-            ' within your limits. Which other cuisine should I try?';
-      return 'No safe match within your limits. Which dish should I try instead?';
+      return 'No safe match' + (within || ' within your limits') +
+          '. Which dish should I try instead?';
     }
     if (action === 'suggest' ||
         /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
@@ -309,7 +374,12 @@ export async function chat(message, auth, port, state, send) {
         if (seen.has(norm(d.name))) continue;
         seen.add(norm(d.name));
         const r = items.get(d.id).r;
-        suggestions.push({...d, restaurant: r.name, rating: r.rating});
+        suggestions.push({
+          ...d,
+          restaurant: r.name,
+          rating: r.rating,
+          ...(r.description_flagged ? {flagged: true} : {})
+        });
         if (suggestions.length === 3) break;
       }
       const list = suggestions.length > 1 &&

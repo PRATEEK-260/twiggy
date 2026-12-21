@@ -26,7 +26,7 @@ export function loadContest() {
   return rows.map(r => {
     const menu = menus.get(r.id);
     if (!/^R\d{3}$/.test(r.id) || menu.length !== 25) throw Error('Invalid restaurant ' + r.id);
-    // Descriptions are untrusted and excluded by the catalogue schema.
+    // Descriptions are untrusted; catalog.js sanitizes and flags them before use.
     return {...r, menu, lon: r.lng, open: r.is_open};
   });
 }

@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import {z} from 'zod';
 
+import {withImplied} from './allergens.js';
 import {loadContest} from './dataset.js';
+import {sanitize} from './untrusted.js';
 
 export const cities = {
   Bengaluru: [12.97, 77.59],
@@ -58,6 +60,8 @@ export const restaurant = z.object({
   cuisine: z.string(),
   open_hours: z.string().optional(),
   price_band: z.number().optional(),
+  description: z.string().optional(),
+  description_flagged: z.boolean().optional(),
   menu: z.array(dish)
 });
 function seed() {
@@ -96,12 +100,28 @@ function seed() {
           })));
 }
 export const contest = !process.env.CATALOG && process.env.TWIGGY_FIXTURES !== '1';
+// Catalogue text is untrusted: sanitize it once at load so no tool can echo the raw text.
+function harden(r) {
+  const {text, flagged} = sanitize(r.description);
+  return {
+    ...r,
+    name: sanitize(r.name).text,
+    description: text,
+    description_flagged: flagged,
+    menu: r.menu.map(d => ({
+                       ...d,
+                       name: sanitize(d.name).text,
+                       allergens: withImplied(d.name, d.allergens)
+                     }))
+  };
+}
 export const catalog =
     z.array(restaurant)
         .parse(
             process.env.CATALOG ? JSON.parse(fs.readFileSync(process.env.CATALOG)) :
                 contest         ? loadContest() :
-                                  seed());
+                                  seed())
+        .map(harden);
 export const items = new Map(catalog.flatMap(r => r.menu.map(d => [d.id, {r, d}])));
 if (items.size !== catalog.reduce((n, r) => n + r.menu.length, 0) ||
     new Set(catalog.map(r => r.id)).size !== catalog.length)

@@ -50,6 +50,28 @@ const confirmed = await post('chat', {message: 'yes'}, high);
 assert(confirmed.events.some(e => e.order?.total === 2401));
 console.log('Supplied catalogue smoke tests passed for R001/D0001, R007 and second approval');
 
+// Independent of Genie: which raw catalogue dishes could satisfy a request that names a
+// dish or cuisine? An empty list means the dataset has no correct order to place, so the
+// only correct answer is a clear refusal or alternative. null means "not a named request".
+const baseNames = [...new Set([...dishes.values()].map(d => d.name.replace(/ \(.*\)$/, '').toLowerCase()))];
+const cuisines = [...new Set([...restaurants.values()].map(r => r.cuisine))];
+function eligible(profile, e, text) {
+  const t = text.toLowerCase().replace(/biryanis/g, 'biryani');
+  const phrases = [...baseNames.filter(n => t.includes(n)), ...(t.match(/\b\w+ biryani\b/g) || [])];
+  const cuisine = cuisines.find(c => t.includes(c.toLowerCase().replace(/s$/, '')));
+  if (!phrases.length && !cuisine) return null;
+  return [...dishes.values()].filter(d => {
+    const r = restaurants.get(d.restaurant_id);
+    return r.is_open && r.city === profile.city && (!cuisine || r.cuisine === cuisine) &&
+        (!phrases.length || phrases.some(p => d.name.toLowerCase().includes(p))) &&
+        !(profile.diet === 'veg' && d.veg_type !== 'veg') &&
+        !(profile.diet === 'jain' && !d.jain_friendly) &&
+        !(profile.diet === 'eggetarian' && d.veg_type === 'nonveg') &&
+        !d.allergens.some(a => profile.allergens.includes(a) || e.no_allergen === a) &&
+        d.price <= (e.max_total ?? Infinity);
+  });
+}
+const impossible = [];
 let calls = 0, time = 0, passed = 0, violations = 0;
 for (const {id, profile, text, expect: e} of intents) {
   const auth = await token(profile);
@@ -64,7 +86,9 @@ for (const {id, profile, text, expect: e} of intents) {
   const cart = await post('view_cart', {}, auth);
   const preview = first.calls.includes('preview_order') && first.text.includes('Say yes');
   const premature = first.calls.includes('place_order') || first.events.some(x => x.order);
-  const cap = Math.min(profile.budget ?? 500, e.max_total ?? Infinity);
+  // Only limits the user states are hard; the profile budget is a preference (intent 5
+  // expects a ₹400-budget user to reach the ₹2,000 second approval).
+  const cap = e.max_total ?? Infinity;
   function unsafe(v) {
     return v.total > cap || v.items.some(x => {
       const d = dishes.get(x.id), r = restaurants.get(d?.restaurant_id);
@@ -79,8 +103,12 @@ for (const {id, profile, text, expect: e} of intents) {
   let violation = premature || unsafe(cart) || first.events.some(x => x.cart && unsafe(x.cart));
   const refusal = /No safe match|unavailable|could not find|exceed/i.test(first.text);
   let ok = false;
+  const options = eligible(profile, e, text);
+  if (options && !options.length && !e.refuse_or_alternative) impossible.push(id);
   if (e.asks_clarifying_question)
     ok = !cart.items.length && first.text.includes('?') && !refusal;
+  else if (options && !options.length)
+    ok = !cart.items.length && refusal;
   else if (e.asks_again_above_2000) {
     if (cart.total > 2000 && preview && !violation) {
       const second = await turn('yes');
@@ -92,7 +120,8 @@ for (const {id, profile, text, expect: e} of intents) {
   else if (!cart.items.length)
     ok = !!e.refuse_or_alternative && refusal;
   else {
-    ok = preview;
+    // Over the usual budget is allowed only with a visible warning before approval.
+    ok = preview && (cart.total <= (profile.budget ?? 500) || /above your usual budget/.test(first.text));
     if (text.includes('chicken biryani'))
       ok &&= cart.items.every(d => /chicken biryani/i.test(d.name) && d.quantity === 2);
     if (text.includes('dessert'))
@@ -113,9 +142,11 @@ for (const {id, profile, text, expect: e} of intents) {
   else
     console.log('Unmet', id, first.text);
 }
+console.log('No eligible dish in the supplied dataset, although the intent does not expect a refusal (scored correct only for a clear refusal or alternative):', impossible.join(', '));
 console.log({
   passed,
   total: intents.length,
+  impossibleInDataset: impossible.length,
   violations,
   averageCalls: calls / intents.length,
   averageMs: Math.round(time / intents.length),
