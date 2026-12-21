@@ -90,7 +90,16 @@ docker build -t twiggy .
 docker run --rm -p 3000:3000 -v twiggy-data:/data twiggy
 ```
 
-Use one instance with persistent storage and an HTTPS proxy that preserves Authorization and disables response buffering for chat and SSE. Set DB to change the SQLite path and PORT to change the listener. Rate-limit account creation and login at the edge, restrict the eval route after testing, and add retention controls before public production use. The repository has no live deployment configured.
+Use one instance with an HTTPS proxy that preserves Authorization and disables response buffering for chat and SSE. Set DB to change the SQLite path and PORT to change the listener. Rate-limit account creation and login at the edge, restrict the eval route after testing, and add retention controls before public production use.
+
+### Koyeb (free instance)
+
+1. Sign in at koyeb.com with GitHub and create a Web Service from this repository, branch `master`.
+2. Builder: Dockerfile. Exposed port: 3000 (HTTP, path `/`). Health check: HTTP `/health`.
+3. Instance: Free (one per account, Frankfurt or Washington). Environment: add `OPENROUTER_API_KEY` (and optionally `GEMINI_API_KEY`) as secrets; with none, Genie uses its rule-based path.
+4. Deploy. Every push to `master` redeploys.
+
+The free instance has an ephemeral disk, so accounts and orders reset when it restarts; evaluator tokens are created fresh per run, so this does not affect `/api/eval/token` or `/mcp`. It sleeps after an hour without traffic: `.github/workflows/keep-awake.yml` calls `/health` every 10 minutes once the repository variable `APP_URL` is set (`gh variable set APP_URL --body https://<app>.koyeb.app`).
 
 
 ## Walkthrough

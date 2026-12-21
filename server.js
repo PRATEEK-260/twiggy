@@ -27,6 +27,8 @@ app.use((req, res, next) => {
     return res.sendStatus(403);
   next();
 });
+// Unauthenticated liveness check for the host and the keep-awake ping.
+app.get('/health', (req, res) => res.json({ok: true}));
 app.post(['/api/eval/token', '/api/signup', '/api/login'], async (req, res) => {
   const evalMode = req.path.endsWith('token');
   const email = evalMode ? null : z.email().parse(req.body.email).toLowerCase();

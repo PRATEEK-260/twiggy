@@ -1,0 +1,18 @@
+# Keeps the free deployment awake for judging by calling /health every 10 minutes.
+# Set the repository variable APP_URL (e.g. https://twiggy-xyz.koyeb.app) to enable it.
+name: keep-awake
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    if: vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /health
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: curl -fsS --retry 3 --retry-delay 20 --max-time 90 "$APP_URL/health"
