@@ -25,6 +25,7 @@ const filters = {
       'Extra allergens the user mentions now, in any words (e.g. "prawns", "groundnut", "dairy"). Profile allergens are always enforced anyway'),
   max_price: num.optional().describe(
       'Highest price per dish in INR. Defaults to the profile budget; pass the user\'s stated limit ("under 300" means 299)'),
+  min_price: num.optional().describe('Lowest price per dish in INR, e.g. for "around 350"'),
   min_rating: num.optional(),
   max_eta: num.optional().describe('Latest acceptable delivery time in minutes'),
   min_spice: num.optional().describe('Spice 0-5; "spicy" is 4 or more'),
@@ -179,7 +180,7 @@ export function run(u, name, input) {
                   d => safe(d, p) &&
                       safe(d, {diet: a.diet || 'nonveg', allergens: a.exclude_allergens || []}) &&
                       (!a.veg || ['veg', 'jain'].includes(d.diet)) &&
-                      d.price <= (a.max_price ?? p.budget) &&
+                      d.price <= (a.max_price ?? p.budget) && d.price >= (a.min_price ?? 0) &&
                       d.spice >= (a.min_spice ?? 0) && d.spice <= (a.max_spice ?? 5) &&
                       norm(r.name + ' ' + d.name).includes(norm(a.query || '')))
               .map(d => make(r, d))

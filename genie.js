@@ -12,6 +12,30 @@ export async function connect(port, Authorization) {
       new URL('http://127.0.0.1:' + port + '/mcp'), {requestInit: {headers: {Authorization}}}));
   return client;
 }
+// Tolerate typos in the words that steer the conversation ("recoment", "sugest", "oder").
+const steering = ['recommend', 'suggest', 'something', 'anything', 'cheaper', 'another',
+                  'expensive', 'options', 'order'];
+// Real words that sit close to a steering word.
+const keep = new Set(['older', 'orders', 'ordered', 'other', 'others', 'cheapest', 'option',
+                      'suggestion', 'suggested', 'recommended', 'anytime', 'something', 'sometime',
+                      'expense', 'expensively', 'anywhere', 'mother', 'brother', 'border']);
+function distance(a, b) {
+  const d = Array.from({length: a.length + 1}, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] !== b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  return d[a.length][b.length];
+}
+export function fixTypos(text) {
+  return text.replace(/[a-z]{4,}/g, w => {
+    if (steering.includes(w) || keep.has(w) || names.some(n => n.includes(w))) return w;
+    return steering.find(v => v[0] === w[0] && distance(w, v) <= (v.length >= 7 ? 2 : 1)) || w;
+  });
+}
 const names = [...new Set(catalog.flatMap(r => r.menu.map(d => norm(d.name))))].sort(
     (a, b) => b.length - a.length);
 export async function chat(message, auth, port, state, send) {
@@ -23,7 +47,7 @@ export async function chat(message, auth, port, state, send) {
     return result.structuredContent;
   }
   try {
-    const m = norm(message)
+    const m = fixTypos(norm(message))
                   .replace(/[.!?]+$/, '')
                   .replace(
                       /\b(do|teen) (portion|plate|dosa|masala|paneer|idli)/g,
@@ -152,7 +176,11 @@ export async function chat(message, auth, port, state, send) {
     const action = proposal?.action;
     if (action === 'clarify') return 'Which dish or flavour would you like?';
     const swap = action === 'swap' || /swap|replace|less spicy/.test(m);
-    const edit = !swap &&
+    // "make it under 450" is a price change, not a quantity of 450.
+    const priceTalk =
+        /\b(under|below|within|up to|less than|around|near(?:er)?|about|close to|cheaper|pricier|more expensive)\b|₹|\brs\b|rupees?/
+            .test(m);
+    const edit = !swap && !priceTalk &&
         (action === 'quantity' || /make (it|that)|change quantity|double it|do kar do/.test(m));
     const remove = action === 'remove' || /remove|hata do/.test(m);
     const reference = norm(proposal?.target || m.split(/ for | with /)[0]);
@@ -203,6 +231,92 @@ export async function chat(message, auth, port, state, send) {
       await call('add_to_cart', {dish_id: old.id, quantity, set: true});
       return await preview();
     }
+    // Price and "another option" follow-ups refine the previous pick instead of starting over.
+    // They keep every earlier limit (spice, diet, allergens, ETA, cuisine), search every
+    // restaurant, and never derive a price from "limit minus cart total".
+    const near = m.match(
+        /\b(?:near(?:er)?|nearly|around|about|approx(?:imately)?|close|closer|roughly|somewhere near)(?: to)?\s*(?:rs\.?|₹)?\s*(\d{2,5})\b/);
+    const cap = m.match(/\b(under|below|within|up to|max(?:imum)?|less than)\s*(?:rs\.?|₹)?\s*(\d{2,5})\b/);
+    const cheaper = /\b(cheaper|cheapest|less expensive|lower price|more affordable|lighter on the pocket)\b/.test(m);
+    const pricier =
+        /\b(more expensive|pricier|costlier|a bit more|more premium|premium|fancier|higher price|better one)\b/
+            .test(m);
+    const another =
+        /\b(something else|anything else|another (?:one|option|dish)|show me another|different (?:one|dish|option)|other options?|next one)\b/
+            .test(m);
+    const mentionsDish = names.some(n => m.includes(n)) ||
+        /\b(paneer|biryani|pizza|dosa|chicken|momos|noodles|idli|dal|rice|egg|fish|mutton|prawn|poha|khichdi|dessert|chinese)\b/
+            .test(m) ||
+        !!proposal?.dish;
+    const capChange = cap && (cart.items.length || ctx) && /\b(now|instead|actually|change|make it)\b/.test(m);
+    const focused = ctx && items.get(ctx.ids[ctx.focus ?? 0]);
+    const base = cart.items.length === 1 ? cart.items[0] :
+        !cart.items.length && focused   ? {...focused.d, quantity: 1, suggestion: true} :
+                                          null;
+    if ((near || cheaper || pricier || another || capChange) && !mentionsDish &&
+        (base || cart.items.length > 1)) {
+      if (!base) return 'Which dish should I change?';
+      const g = {...filters};
+      let min = 0, order = null, label = '';
+      if (near) {
+        const x = Number(near[1]);
+        min = Math.floor(x * .85);
+        g.max_price = Math.ceil(x * 1.1);
+        order = d => Math.abs(d.price - x);
+        label = ' near ₹' + x;
+      } else if (capChange) {
+        g.max_price = Number(cap[2]) - Number(['under', 'below', 'less than'].includes(cap[1]));
+        label = ' within ₹' + g.max_price;
+      } else if (cheaper) {
+        g.max_price = Math.floor(base.price * .9);
+        order = m.includes('cheapest') ? d => d.price : d => -d.price;
+        label = ' cheaper than ₹' + base.price;
+      } else if (pricier) {
+        min = base.price + 1;
+        delete g.max_price;
+        order = d => d.price;
+        label = ' above ₹' + base.price;
+      }
+      // A dish that already fits the new price range stays; just show it again.
+      if ((near || capChange) && base.price >= min && base.price <= (g.max_price ?? Infinity)) {
+        state(u => {u.filters = g});
+        const fits = base.name + ' at ₹' + base.price + ' already fits' + label + '. ';
+        return base.suggestion ? fits + 'Say “add it” to preview, or ask for another option.' :
+                                 fits + await preview();
+      }
+      const baseName = norm(base.name).replace(/ \(.*\)$/, '');
+      const pick = async limit => (await call('search_restaurants', {
+                                    ...g,
+                                    ...(min ? {min_price: min} : {}),
+                                    max_price: Math.max(0, Math.floor(limit))
+                                  }))
+                                      .restaurants.flatMap(r => r.matches)
+                                      .filter(d => d.id !== base.id &&
+                                                  (!another || norm(d.name).replace(/ \(.*\)$/, '') !== baseName));
+      // The profile budget stays a soft preference here too.
+      let pool = await pick(Math.min(g.max_price ?? Infinity, Math.max(profile.budget, min)));
+      if (!pool.length && (g.max_price ?? Infinity) > profile.budget)
+        pool = (await pick(Math.min(g.max_price ?? 1e5, 1e5))).sort((a, b) => a.price - b.price);
+      if (order) pool = pool.map((d, i) => [d, i]).sort(([a, i], [b, j]) => order(a) - order(b) || i - j).map(([d]) => d);
+      const choice = pool[0];
+      if (!choice)
+        return 'No safe match' + (label || ' for another option') + ' with your earlier limits. ' +
+            (base.suggestion ? 'The last suggestion still stands.' : 'Your cart is unchanged.') +
+            ' What would you like to change?';
+      state(u => {u.filters = g});
+      const r = items.get(choice.id).r;
+      if (base.suggestion) {
+        const card = {...choice, restaurant: r.name, rating: r.rating,
+                      ...(r.description_flagged ? {flagged: true} : {})};
+        state(u => {u.suggestion = remember([card], 0)});
+        send({suggestions: [card], focus: choice.name});
+        return 'Try ' + choice.name + ' from ' + r.name + ' for ₹' + choice.price + ' in ' +
+            choice.eta + ' min. Say “add it” to preview.';
+      }
+      await call('add_to_cart',
+                 {dish_id: choice.id, quantity: base.quantity, replace_dish_id: base.id});
+      return 'Changed ' + base.name + ' to ' + choice.name + '. ' + await preview();
+    }
     state(u => {u.suggestion = null});
     const usual = /usual|repeat/.test(m) ?
         orders.find(o => !o.cancelled && items.has(o.items[0]?.id))?.items[0] :
@@ -240,6 +354,11 @@ export async function chat(message, auth, port, state, send) {
         m.match(/(under|below|within|budget|up to)\s*(?:rs\.?|₹)?\s*(\d+)|₹\s*(\d+)/);
     if (budget)
       f.max_price = Number(budget[2] || budget[3]) - Number(['under', 'below'].includes(budget[1]));
+    let minPrice = 0;
+    if (near) {
+      minPrice = Math.floor(Number(near[1]) * .85);
+      f.max_price = Math.ceil(Number(near[1]) * 1.1);
+    }
     const eta = m.match(/(\d+)\s*min/);
     if (eta) f.max_eta = +eta[1];
     if (/jain/.test(m))
@@ -264,7 +383,7 @@ export async function chat(message, auth, port, state, send) {
     state(u => {
       u.filters = f;
     });
-    if (!query && !swap && !action && !cuisine && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
+    if (!query && !swap && !action && !cuisine && !near && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
         !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|usual|show me|options/.test(
             m))
       return 'What dish or flavour would you like?';
@@ -284,20 +403,28 @@ export async function chat(message, auth, port, state, send) {
                 1);
     // Explicit limits ("under 300") are hard. The profile budget is only a preference:
     // try to stay inside it, otherwise offer the cheapest safe match and warn in the preview.
-    const room = cap => Math.max(
-        0,
-        Math.floor(
-            Math.min(cap, 1e6) - cart.total + (swap ? old.quantity * old.price : 0)) /
-            quantity);
+    const suggesting = action === 'suggest' ||
+        /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
+            .test(m);
+    // Only adding a dish to a non-empty cart spends what is already in it.
+    const spent = suggesting ? 0 : cart.total - (swap ? old.quantity * old.price : 0);
+    const room = cap => Math.max(0, Math.floor(Math.min(cap, 1e6) - spent) / quantity);
     const hard = f.max_price ?? Infinity;
     const rid = usual?.restaurant_id || named?.id || cart.items[0]?.restaurant_id;
     async function find(cap) {
-      const args = {...f, max_price: Math.floor(room(cap)), ...(query ? {query} : {})};
+      const args = {
+        ...f,
+        max_price: Math.floor(room(cap)),
+        ...(minPrice ? {min_price: minPrice} : {}),
+        ...(query ? {query} : {})
+      };
       const options = rid ?
           (await call('get_menu', {...args, restaurant_id: rid})).menu :
           (await call('search_restaurants', args)).restaurants.flatMap(r => r.matches);
       if (contest && /\blight\b/.test(m))
         options.sort((a, b) => a.spice - b.spice || a.prep - b.prep);
+      if (near)
+        options.sort((a, b) => Math.abs(a.price - near[1]) - Math.abs(b.price - near[1]));
       return options.filter(x => (!swap || x.id !== old.id) && (!usual || x.id === usual.id));
     }
     let options = await find(Math.min(profile.budget, hard));
