@@ -142,6 +142,17 @@ auth = await token();
 await post('chat', auth, {message: 'get me a roll from that chaat corner place, 45 on the board'});
 cart = await post('view_cart', auth, {});
 assert(cart.items[0]?.restaurant_id === 'R045' && cart.items[0].quantity === 1, JSON.stringify(cart.items));
+// "order ..." adds even when the model says suggest (live scaledown did this on 21 Dec).
+globalThis.fetch = (url, init) => String(url).startsWith('https://mock.invalid/') ?
+    Promise.resolve(Response.json({choices: [{message: {tool_calls: [{function: {
+      name: 'plan_meal',
+      arguments: JSON.stringify({action: 'suggest', dish: 'roll', restaurant: 'Chaat Corner 45'})
+    }}]}}]})) :
+    http(url, init);
+auth = await token();
+const ordered = await post('chat', auth, {message: 'order roll from chaat corner 45'});
+assert.match(ordered.text, /Say yes/);
+assert.equal((await post('view_cart', auth, {})).items[0]?.restaurant_id, 'R045');
 // A cuisine the user never said is dropped (58a4b8 bug 4).
 globalThis.fetch = (url, init) => String(url).startsWith('https://mock.invalid/') ?
     Promise.resolve(Response.json({choices: [{message: {tool_calls: [{function: {

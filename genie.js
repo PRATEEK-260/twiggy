@@ -453,7 +453,9 @@ export async function chat(message, auth, port, state, send) {
     // Explicit limits ("under 300") are hard. The profile budget is only a preference:
     // try to stay inside it, otherwise offer the cheapest safe match and warn in the preview.
     const ranking = /\b(best|top|highest rated|compare|which (?:restaurant|place))\b/.test(m);
-    const suggesting = action === 'suggest' || ranking ||
+    // An explicit "order/add/get me" from the user outranks a model's "suggest".
+    const ordering = /^(?:please |pls |can you |could you )?(?:order|add|get me|i want|ill have|buy)\b/.test(m);
+    const suggesting = (action === 'suggest' && !ordering) || ranking ||
         /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
             .test(m);
     // Only adding a dish to a non-empty cart spends what is already in it.
