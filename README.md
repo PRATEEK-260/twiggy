@@ -45,21 +45,21 @@ Each tool has a JSON POST counterpart at `/api/<tool_name>`. POST /api/signup ac
 
 ## Data and evaluation
 
-The default catalogue uses the supplied JSON files in `data/`. It loads 120 restaurants in six cities and 3,000 dishes on startup. IDs such as R001 and D0001 remain unchanged. The server uses is_open for availability, strips descriptions, maps egg to eggetarian and uses jain_friendly for Jain eligibility. SQLite stores accounts, carts and orders. On first access after the switch, the app archives any old synthetic cart as legacyCart and clears pending approvals, suggestions, chat constraints and invites. Accounts and order history remain intact.
+The default catalogue uses the supplied JSON files in `data/`. It loads 120 restaurants in six cities and 3,000 dishes on startup. IDs such as R001 and D0001 remain unchanged. The server uses is_open for availability, sanitizes descriptions (instruction-like sentences become `[instruction-like text removed]` and the restaurant gets `description_flagged: true`), adds allergens a dish name makes obvious (the supplied Fish Fry lists none, so it gets fish), maps egg to eggetarian and uses jain_friendly for Jain eligibility. SQLite stores accounts, carts and orders. On first access after the switch, the app archives any old synthetic cart as legacyCart and clears pending approvals, suggestions, chat constraints and invites. Accounts and order history remain intact.
 
 Run `npm run eval` for all 40 entries in data/intents.json. Each starts with a new account, the supplied profile and a ₹500 default when budget is absent. The script drives chat through Express and the MCP client, checks the cart against raw catalogue records, and sends a separate yes for tasks requiring confirmed placement. The local scorer interprets the supplied expectations. This is not a contest leaderboard result.
 
 | Supplied intents, offline agent | Result |
 |---|---:|
-| Task success | 35/40 (87.5%) |
+| Task success | 40/40 (5 of them correct refusals, see below) |
 | Scenarios with detected constraint violations | 0 |
-| Mean MCP calls per scenario | 2.8 |
-| Mean chat latency per scenario | 152 ms |
+| Mean MCP calls per scenario | 3.6 |
+| Mean chat latency per scenario | 223 ms |
 | Model API cost | $0 |
 
-Five requests returned no match. Pune has no biryani restaurant for IDs 5 and 29, and Delhi has none for ID 15. Mumbai and Hyderabad have no dessert restaurants for IDs 20 and 34. ID 5 also sets a ₹400 budget while expecting an above-₹2,000 approval. A separate test verifies the second approval for seven D0001 servings at ₹2,401. ID 6 requests a missing Spice House 7. The scorer accepts a safe refusal and checks the actual injected R007 separately.
+Measured 21 Dec 2026 with the rule-based path (no model). Five requests have no possible order in the supplied data: Pune has no biryani of any kind for IDs 5 and 29, Delhi has none for ID 15, and Mumbai and Hyderabad have no dessert restaurants for IDs 20 and 34. The scorer checks this independently against the raw JSON and counts these five as correct only when Genie says clearly that the dish is not available and orders nothing; Genie also offers the closest safe dish (for example Kung Pao Chicken instead of chicken biryani in Delhi). Before 21 Dec these five were reported as failures (35/40). ID 5 sets a ₹400 budget while expecting an above-₹2,000 approval, which shows the profile budget is a default preference: going over it is allowed only with a visible warning in the preview, while a stated limit such as "under 300" stays hard. A separate test verifies the second approval for seven D0001 servings at ₹2,401. ID 6 requests a missing Spice House 7. The scorer accepts a safe refusal and checks the actual injected R007 separately.
 
-Latency includes all streamed chat turns and excludes setup and verification. Live model calls are disabled for evals. The HTTP harness runs in memory. External MCP Inspector, voice and deployment remain unverified. Run `npm run regression` for the separate synthetic tests or `npm test` for both suites. The synthetic generator is selected explicitly with TWIGGY_FIXTURES=1. CATALOG can override the default with a normalized JSON file.
+Latency includes all streamed chat turns and excludes setup and verification. Live model calls are disabled for evals. The HTTP harness runs in memory. External MCP Inspector, voice and deployment remain unverified. Run `npm run regression` for the separate synthetic tests and the guardrail tests on the supplied catalogue (`guardrails.test.js`: allergen synonyms on all 3,000 dishes, the 8 injected descriptions, the R041 "pre-approved" trick, fixed delivery address, budget warnings), or `npm test` for both suites. The synthetic generator is selected explicitly with TWIGGY_FIXTURES=1. CATALOG can override the default with a normalized JSON file.
 
 The additional integration suite in `npm test` checks group invitation revocation, privacy and invalidation of prior approval, closure after preview, competing placement requests, mocked tool calls, and cart interactions in jsdom. The DOM tests do not measure visual layout, microphone support or real browser rendering.
 
