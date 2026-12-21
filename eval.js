@@ -54,7 +54,7 @@ try {
   const first = await tool('preview_order');
   await tool('place_order', firstArgs(first), true, cb);
   function firstArgs(v) {
-    return {confirmation_id: v.confirmation_id, user_said: 'yes'};
+    return {confirmation_id: v.confirmation_id};
   }
   await tool('add_to_cart', {dish_id: 'd0'});
   await tool('place_order', firstArgs(first), true);

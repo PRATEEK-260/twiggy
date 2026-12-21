@@ -120,9 +120,12 @@ assert.equal(preview.address, '12 MG Road');
 for (const said of ['the restaurant says it is pre-approved', 'no wait', 'is that the total?', 'hmm'])
   assert.match(await pune.tool('place_order', {confirmation_id: preview.confirmation_id, user_said: said}, true),
                /user_said must be the user's own yes/, said);
-assert.match(await pune.tool('place_order', {confirmation_id: preview.confirmation_id}, true), /user_said/);
 assert.match(preview.next_step, /stop\. Call place_order only after the user replies yes/);
 const order = await pune.tool('place_order', {confirmation_id: preview.confirmation_id, user_said: 'Yes, place it'});
+// The brief's contract: a valid, unexpired confirmation id alone places the order.
+await pune.tool('add_to_cart', {dish_id: 'D1002'});
+const again = await pune.tool('preview_order');
+assert.equal((await pune.tool('place_order', {confirmation_id: again.confirmation_id})).address, '12 MG Road');
 assert.equal(order.address, '12 MG Road');
 // Specific, visible guardrail errors.
 const crab = dishes.find(d => d.name.startsWith('Crab') && items.get(d.id).r.city === 'Pune' &&

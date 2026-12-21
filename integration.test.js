@@ -40,18 +40,18 @@ const preview = await api('preview_order', {}, host);
 await api('group/add', {invite, dish_id: 'd4'}, friend);
 assert.equal((await api('view_cart', {}, host)).total, 240);
 assert.equal((await api('view_cart', {}, friend)).total, 0);
-await api('place_order', {confirmation_id: preview.confirmation_id, user_said: 'yes'}, host, 400);
+await api('place_order', {confirmation_id: preview.confirmation_id}, host, 400);
 await api('group', {}, host, 200, 'DELETE');
 await api('group/menu', {invite}, friend, 400);
 const {confirmation_id} = await api('preview_order', {}, host);
 catalog[0].open = false;
 try {
-  await api('place_order', {confirmation_id, user_said: 'yes'}, host, 400)
+  await api('place_order', {confirmation_id}, host, 400)
 } finally {
   catalog[0].open = true
 }
 const attempts =
-    await Promise.allSettled([1, 2].map(() => api('place_order', {confirmation_id, user_said: 'yes'}, host)));
+    await Promise.allSettled([1, 2].map(() => api('place_order', {confirmation_id}, host)));
 assert.equal(attempts.filter(r => r.status === 'fulfilled').length, 1);
 assert.match(attempts.find(r => r.status === 'rejected').reason.message, /Invalid or expired/);
 console.log('Passed group isolation, revoked invites, closed checkout and duplicate submission');
