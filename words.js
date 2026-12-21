@@ -25,11 +25,12 @@ export function near(w, hay) {
   return hay.some(h => h === w || (w.length >= 5 && h.length >= 5 && w[0] === h[0] && distance(w, h) <= 1));
 }
 // Every query word must be present.
-export function matchesAll(query, text) {
-  const want = tokens(query);
+// exact=true turns off typo tolerance (used for restaurant names, so "spicy" is not "Spice").
+export function matchesAll(query, text, exact = false) {
+  const want = tokens(query || '');
   if (!want.length) return true;
   const hay = tokens(text);
-  return want.every(w => near(w, hay));
+  return want.every(w => exact ? hay.includes(w) : near(w, hay));
 }
 // Find a restaurant named in free text: "order roll from chaat corner 45", "chat corner",
 // "from Chaat Corner". A trailing number in a name is decisive when present in the text.

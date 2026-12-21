@@ -81,6 +81,24 @@ assert(!(await tool('search_restaurants', {query: 'chicken biryani', limit: 120,
 await client.close();
 console.log('Passed MCP sort, limit, trimmed output, over-budget count, variants and token search');
 
+// Simulator finds (21 Dec): descriptive words are filters, and empty results say why.
+const blr = await connect(3000, 'Bearer ' + await token({city: 'Bengaluru', diet: 'veg', allergens: ['groundnut'], budget: 500}));
+async function blrTool(name, args) {
+  return (await blr.callTool({name, arguments: args})).structuredContent;
+}
+const spicy = await blrTool('search_restaurants', {query: 'spicy', max_price: 299, limit: 120});
+assert(spicy.restaurants.every(r => r.matches.every(d => d.spice >= 3)), 'spicy means spice >= 3, not "Spice Kitchen"');
+assert(!spicy.restaurants.some(r => r.matches.some(d => /rasmalai|gulab/i.test(d.name))));
+const lemon = await blrTool('search_restaurants', {query: 'lemon rice'});
+assert.deepEqual(lemon.restaurants, []);
+assert.match(lemon.note, /unsafe for this user: Lemon Rice .*contains peanut.*do not repeat this search/);
+assert.match((await blrTool('search_restaurants', {query: 'sushi'})).note, /No open restaurant in Bengaluru has a dish matching "sushi"/);
+assert.match((await blrTool('search_restaurants', {query: 'masala dosa', max_price: 50})).note, /cheapest safe one costs ₹\d+/);
+assert.match((await blrTool('get_menu', {restaurant_id: 'R001', query: 'lemon rice'})).note, /unsafe/);
+assert.equal((await blrTool('search_restaurants', {query: 'masala dosa'})).note, undefined);
+await blr.close();
+console.log('Passed descriptive query words as filters and explained empty results');
+
 // 6. Genie: "best X" lists the top options and asks; nothing goes in the cart.
 let auth = await token();
 for (const phrase of ['best restournd for chicken', 'top chicken dishes', 'which restaurant has the best chicken']) {

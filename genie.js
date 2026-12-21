@@ -105,7 +105,7 @@ async function respond(message, auth, port, state, send) {
         return 'This exceeds ₹2,000. Say yes again to approve ₹' + pending.total + '.';
       }
       const o = await call(
-          'place_order', {confirmation_id: pending.id, confirm_high_value: !!pending.second});
+          'place_order', {confirmation_id: pending.id, user_said: m, confirm_high_value: !!pending.second});
       send({order: o});
       return 'Order placed at ' + o.restaurant + ' for ₹' + o.total + '.';
     }
