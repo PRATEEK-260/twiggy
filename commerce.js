@@ -21,7 +21,9 @@ const filters = {
       'Cuisine, e.g. North Indian, South Indian, Chinese, Biryani, Street Food, Healthy, Seafood, Desserts'),
   veg: z.boolean().optional().describe('Only vegetarian dishes'),
   diet: diet.optional().describe(
-      'Stricter diet stated in this conversation. The profile diet is always enforced anyway'),
+      'Stricter diet stated in this conversation. The profile diet is always enforced anyway. "nonveg" means no restriction, so veg dishes still match; use nonveg_only for a non-veg request'),
+  nonveg_only: z.boolean().optional().describe(
+      'Only meat, fish or seafood dishes. Set it when the user asks for non-veg food'),
   exclude_allergens: z.array(str).optional().describe(
       'Extra allergens the user mentions now, in any words (e.g. "prawns", "groundnut", "dairy"). Profile allergens are always enforced anyway'),
   max_price: num.optional().describe(
@@ -149,9 +151,12 @@ export const approves = text => yes.test(norm(text)) && !doubt.test(norm(text));
 // not a name search (it used to fuzzy-match "Spice Kitchen").
 const describing =
     /\b(spicy|spice|hot|teekha|tikha|mild|something|anything|some|food|dish(?:es)?|meal|good|nice|tasty|best|cheap|cheapest|please|order|me|a|an|the|for|to|eat)\b/g;
+export const nonVeg = /\bnon[- ]?veg(?:etarian|gie)?\b/g;
 function cleanQuery(a) {
-  const words = norm(a.query || '');
+  const asked = norm(a.query || '');
+  const words = asked.replace(nonVeg, ' ');
   const out = {...a, query: words.replace(describing, ' ').replace(/\s+/g, ' ').trim()};
+  if (words !== asked) out.nonveg_only ??= true;
   if (/\b(mild|not spicy|less spicy)\b/.test(words)) out.max_spice ??= 1;
   else if (/\b(spicy|hot|teekha|tikha)\b/.test(words)) out.min_spice ??= 3;
   return out;
@@ -245,6 +250,7 @@ export function run(u, name, input) {
                   d => safe(d, p) &&
                       safe(d, {diet: a.diet || 'nonveg', allergens: a.exclude_allergens || []}) &&
                       (!a.veg || ['veg', 'jain'].includes(d.diet)) &&
+                      (!a.nonveg_only || d.diet === 'nonveg') &&
                       d.price >= (a.min_price ?? 0) && d.spice >= (a.min_spice ?? 0) &&
                       d.spice <= (a.max_spice ?? 5) && (matchesAll(a.query, d.name) || matchesAll(a.query, r.name, true)))
               .map(d => ({...make(r, d), rating: d.rating ?? r.rating}))
@@ -296,8 +302,11 @@ export function run(u, name, input) {
     const unsafe = pool.map(d => why(d, p)).filter(Boolean);
     if (unsafe.length === pool.length)
       return 'Every ' + what + ' dish in ' + p.city + ' is unsafe for this user: ' + unsafe[0] + '.' + tail;
+    if (a.nonveg_only && !pool.some(d => d.diet === 'nonveg' && !why(d, p)))
+      return 'No ' + what + ' dish in ' + p.city + ' is a non-veg dish this user can have. Without nonveg_only there may be other dishes; say so if you offer them.' + tail;
     const extra = {diet: a.diet || 'nonveg', allergens: a.exclude_allergens || []};
-    const fit = pool.filter(d => !why(d, p) && !why(d, extra) && (!a.veg || ['veg', 'jain'].includes(d.diet)));
+    const fit = pool.filter(d => !why(d, p) && !why(d, extra) && (!a.veg || ['veg', 'jain'].includes(d.diet)) &&
+                                 (!a.nonveg_only || d.diet === 'nonveg'));
     if (!fit.length) return 'Every ' + what + ' dish breaks the requested diet or allergen limits.' + tail;
     const limits = [];
     const low = Math.min(...fit.map(d => d.price)), fast = Math.min(...fit.map(d => d.eta));

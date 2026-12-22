@@ -2,10 +2,10 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 import {catalog, contest, items} from './catalog.js';
-import {norm, safe, why} from './commerce.js';
+import {nonVeg, norm, safe, why} from './commerce.js';
 import {current, describe, remember, resolve} from './context.js';
 import {plan} from './planner.js';
-import {findRestaurant, near as nearWord, tokens} from './words.js';
+import {findRestaurant, matchesAll, near as nearWord, tokens} from './words.js';
 
 export async function connect(port, Authorization) {
   const client = new Client({name: 'genie', version: '1.0.0'});
@@ -147,6 +147,9 @@ async function respond(message, auth, port, state, send) {
           ' · ₹' + v.total + ' · ' + v.eta + ' min to ' + v.address + '. ' +
           notes.map(n => n + ' ').join('') + 'Place this order? Say yes to confirm.';
     }
+    // "non veg" asks for meat or fish; "no non veg" asks for the opposite.
+    const noMeat = /\b(?:no|not|without|avoid|bina)\s+(?:any\s+)?non[- ]?veg|non[- ]?veg\w*\s+(?:nahi|mat)\b/.test(m);
+    const wantsMeat = !noMeat && /\bnon[- ]?veg/.test(m);
     const cart = await call('view_cart');
     send({cart});
     if (/^(preview|checkout|view cart|show cart|place order)$/.test(m))
@@ -204,7 +207,7 @@ async function respond(message, auth, port, state, send) {
     }
     state(u => {u.history = [...(u.history || []), message].slice(-4)});
     const action = proposal?.action;
-    if (action === 'clarify') return 'Which dish or flavour would you like?';
+    if (action === 'clarify' && !wantsMeat) return 'Which dish or flavour would you like?';
     const swap = action === 'swap' || /swap|replace|less spicy/.test(m);
     // "make it under 450" is a price change, not a quantity of 450.
     const priceTalk =
@@ -303,7 +306,7 @@ async function respond(message, auth, port, state, send) {
     if ((near || cheaper || pricier || another || capChange) && !mentionsDish &&
         (base || cart.items.length > 1)) {
       if (!base) return 'Which dish should I change?';
-      const g = {...filters};
+      const g = {...filters, ...(wantsMeat && profile.diet === 'nonveg' ? {nonveg_only: true} : {})};
       let min = 0, order = null, label = '';
       if (near) {
         const x = Number(near[1]);
@@ -391,9 +394,16 @@ async function respond(message, auth, port, state, send) {
     const requestedDish = target.match(/\b(?:chicken|paneer|egg|mutton) biryanis?\b/)
                               ?.[0]
                               .replace(/biryanis?$/, 'biryani');
-    const query = usual?.name || requestedDish || names.find(n => target.includes(n)) ||
+    const wanted = usual?.name || requestedDish || names.find(n => target.includes(n)) ||
         proposal?.dish || proposal?.filters?.query ||
         foodWords(target);
+    // "non veg" or "non-veg food" is a kind of dish, not a dish name.
+    const query = wantsMeat ?
+        norm(wanted || '').replace(nonVeg, ' ').replace(/\b(food|dish(?:es)?|items?|something|anything|meal)\b/g, ' ')
+            // Models also invent names here ("suggestion"): keep menu words and the user's own.
+            .split(/\s+/).filter(w => w.length > 1 && (dishWords.includes(tokens(w)[0]) || tokens(m).includes(tokens(w)[0])))
+            .join(' ') || undefined :
+        wanted;
     const {query: ignored, ...extra} = proposal?.filters || {};
     // Models sometimes invent a cuisine ("best restaurant for chicken" -> Indian): keep it
     // only when the user actually said it.
@@ -409,8 +419,15 @@ async function respond(message, auth, port, state, send) {
     f.exclude_allergens =
         [...new Set([...(filters.exclude_allergens || []), ...(extra.exclude_allergens || [])])];
     if (filters.diet) f.diet = filters.diet;
-    if (/non[- ]?veg/.test(m) && profile.diet !== 'nonveg')
+    if (wantsMeat && profile.diet !== 'nonveg')
       return 'Your profile excludes meat. Which safe alternative would you like?';
+    // Set from the user's words only, and only for this request and its follow-ups.
+    delete f.nonveg_only;
+    if (wantsMeat) {
+      f.nonveg_only = true;
+      delete f.veg;
+      delete f.diet;
+    }
     const budget =
         m.match(/(under|below|within|budget|up to)\s*(?:rs\.?|₹)?\s*(\d+)|₹\s*(\d+)/);
     if (budget)
@@ -428,7 +445,7 @@ async function respond(message, auth, port, state, send) {
         /\b(no|without|avoid|free|nahi|bina|skip)\b/.test(m);
     if (/jain/.test(m) || noRoots)
       f.diet = 'jain';
-    else if (/\b(veg(etarian)?|vegan)\b/.test(m) && !/non[- ]?veg/.test(m))
+    else if (/\b(veg(etarian)?|vegan)\b/.test(m) && !wantsMeat)
       f.diet = 'veg';
     if (/less spicy|mild|not spicy|kam teekha/.test(m)) {
       delete f.min_spice;
@@ -441,14 +458,14 @@ async function respond(message, auth, port, state, send) {
         /\b(tree[ _-]?nuts?|peanuts?|groundnuts?|milk|dairy|nuts?|gluten|wheat|maida|atta|soya?|soybeans?|tofu|eggs?|shellfish|prawns?|shrimps?|crabs?|lobsters?|seafood|cashews?|walnuts?|pistachios?|fish|moongphali|kaju|badam|ghee|butter|paneer|cheese|cream|curd|lactose|sesame|mustard|almonds?)\b/g)]
         .map(x => x[1])
         .concat(/\bvegan\b/.test(m) ? ['dairy', 'egg'] : []);
-    if (!risks.length && !noRoots && /allerg|without |free of |avoid |\bno /.test(m))
+    if (!risks.length && !noRoots && !noMeat && /allerg|without |free of |avoid |\bno /.test(m))
       return 'Which ingredient do you need to avoid? Please add it to your profile before ordering.';
     if (risks.length && /no |without|allerg|avoid|free|intoleran|vegan/.test(m))
       f.exclude_allergens = [...new Set([...(f.exclude_allergens || []), ...risks])];
     state(u => {
       u.filters = f;
     });
-    if (!query && !swap && !action && !cuisine && !near && !noRoots && !/\blight\b/.test(m) && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
+    if (!query && !swap && !action && !wantsMeat && !cuisine && !near && !noRoots && !/\blight\b/.test(m) && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
         !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|usual|show me|options/.test(
             m))
       return 'What dish or flavour would you like?';
@@ -472,6 +489,8 @@ async function respond(message, auth, port, state, send) {
     // An explicit "order/add/get me" from the user outranks a model's "suggest".
     const ordering = /^(?:please |pls |can you |could you )?(?:order|add|get me|i want|ill have|buy)\b/.test(m);
     const suggesting = (action === 'suggest' && !ordering) || ranking ||
+        // A broad non-veg request gets choices, never a dish picked straight into the cart.
+        (wantsMeat && !query && !swap) ||
         /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
             .test(m);
     // Only adding a dish to a non-empty cart spends what is already in it.
@@ -498,6 +517,37 @@ async function respond(message, auth, port, state, send) {
     let options = await find(Math.min(profile.budget, hard));
     if (!options.length && hard > profile.budget)
       options = (await find(hard)).sort((a, b) => a.price - b.price);
+    // "non veg biryani" means the dish, not any dish from a place called Biryani Express.
+    if (wantsMeat && query && !usual) options = options.filter(d => matchesAll(query, d.name));
+    // No non-veg dish fits: show what does, and say so. Nothing is added to the cart.
+    if (!options.length && wantsMeat && !swap) {
+      const {nonveg_only: _, ...rest} = f;
+      const args = {
+        ...rest,
+        max_price: Math.floor(room(Math.min(profile.budget, hard))),
+        ...(minPrice ? {min_price: minPrice} : {})
+      };
+      const look = async extra => rid ?
+          (await call('get_menu', {...args, ...extra, restaurant_id: rid})).menu :
+          (await call('search_restaurants', {...args, ...extra})).restaurants.flatMap(r => r.matches);
+      // Asked for a certain dish ("non veg biryani")? Other non-veg dishes come first.
+      let pool = query ? await look({nonveg_only: true}) : [];
+      const meat = pool.length > 0;
+      if (!meat) pool = await look({});
+      const seen = new Set();
+      const cards = pool.filter(d => {
+                          const base = norm(d.name).replace(/ \(.*\)$/, '');
+                          return !seen.has(base) && seen.add(base);
+                        }).slice(0, 3).map(cardOf);
+      const none = 'No non-veg ' + (query || 'dish') + ' in ' + ((rid && catalog.find(r => r.id === rid)?.name) || profile.city) + ' fits your limits' +
+          (Number.isFinite(hard) ? ' (₹' + hard + ' or less)' : '');
+      state(u => {u.filters = meat ? f : rest; u.suggestion = cards.length ? remember(cards, null) : null});
+      if (!cards.length) return none + ', and nothing else does either. What would you like to change?';
+      send({suggestions: cards, focus: null});
+      return none + '. You could have one of these instead:\n' +
+          cards.map((d, i) => (i + 1) + '. ' + d.name + ' (' + (d.diet === 'jain' ? 'veg' : d.diet === 'nonveg' ? 'non-veg' : d.diet) + ') — ' + d.restaurant + ' · ₹' + d.price).join('\n') +
+          '\nWhich one would you like?';
+    }
     const choice = options[0];
     if (!choice) {
       const within = Number.isFinite(hard) ? ' within ₹' + hard : '';
