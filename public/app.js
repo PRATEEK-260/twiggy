@@ -104,7 +104,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && $('#panel').classList.contains('open')) $('#dismiss').click();
 });
 function view(name) {
-  const pages = {home: ['#welcome', '#browse'], shelf: ['#shelf', '#places'], chat: ['#thread', '#resume']};
+  const pages = {home: ['#welcome', '#browse'], shelf: ['#shelf', '#places'], chat: ['#thread', '#resume'], hookup: ['#hookup', '#connect']};
   $('#resume').hidden = name !== 'chat' && !thread.childElementCount;
   for (const [key, [page, tab]] of Object.entries(pages)) {
     $(page).hidden = key !== name;
@@ -125,6 +125,10 @@ $('#browse').onclick = async () => {
 };
 $('#resume').onclick = () => viewChat(true);
 $('#places').onclick = () => browse();
+$('#connect').onclick = $('#connectLink').onclick = () => {
+  view('hookup');
+  recipe();
+};
 $('#demo').hidden = !!token;
 $('#demo').onclick = async () => {
   $('#demo').disabled = true;
@@ -570,7 +574,7 @@ async function change(dish_id, quantity, label = 'Review my updated cart') {
     render(cart);
     if (!cart.items.length) {
       panel(false);
-      if ($('#shelf').hidden) viewChat(false);
+      if (!thread.hidden) viewChat(false);
       await picks()
     } else {
       busy = false;
@@ -813,3 +817,110 @@ if (!calm) {
     box.placeholder = 'Message Genie';
   }, {once: true});
 }
+
+// Connect: a key for the user's own assistant, setup steps, and a table that follows what it does.
+let assistant = 'claude', copyCount = 0;
+const endpoint = location.origin + '/mcp', hidden = 'your-key';
+const recipes = {
+  claude: () => [
+    ['text', 'In Claude, open Connectors, choose Add, then Add custom connector. Name it Twiggy.'],
+    ['copy', 'Address', endpoint],
+    ['text', 'For Sign-in method choose API key, and for Send as choose Authorization: Bearer. Paste your key, then choose Add.'],
+    ['key'],
+    /^(localhost|127\.)/.test(location.hostname) ? ['text', 'Claude connects from the internet, so this works on the public site, not on localhost.'] : null
+  ],
+  code: () => [
+    ['text', 'Run this in a terminal, then start Claude Code in the same folder.'],
+    ['copy', 'Command', 'claude mcp add --transport http twiggy ' + endpoint + ' --header "Authorization: Bearer ' + hidden + '"']
+  ],
+  cursor: () => [
+    ['text', 'Put this in .cursor/mcp.json in your home folder. If the file already lists servers, add only the twiggy part.'],
+    ['copy', 'Settings', JSON.stringify({mcpServers: {twiggy: {url: endpoint, headers: {Authorization: 'Bearer ' + hidden}}}}, null, 2)]
+  ],
+  inspector: () => [
+    ['text', 'This lists Twiggy’s eight tools in a terminal. It needs a recent version of Node.'],
+    ['copy', 'Command', 'npx @modelcontextprotocol/inspector --cli ' + endpoint + ' --transport http --method tools/list --header "Authorization: Bearer ' + hidden + '"']
+  ]
+};
+// The key itself is never drawn on the page, so a screenshot or a shared screen cannot leak it.
+function recipe() {
+  const box = $('#recipe'), key = sessionStorage.assistantKey;
+  box.replaceChildren();
+  for (const [kind, label, text] of recipes[assistant]().filter(Boolean)) {
+    if (kind === 'text') {
+      add(box, 'p', label);
+      continue;
+    }
+    const row = add(box, 'div', '', 'copyRow'), isKey = kind === 'key';
+    add(row, 'pre', isKey ? (key ? '•••••••• ' + key.slice(-4) : 'Make a key first') : key ? text.replace(hidden, '••••' + key.slice(-4)) : text);
+    const b = add(row, 'button', 'Copy');
+    const needsKey = isKey || text.includes(hidden);
+    b.setAttribute('aria-label', 'Copy ' + (isKey ? 'key' : label.toLowerCase()));
+    b.disabled = needsKey && !key;
+    b.onclick = async () => {
+      const mine = ++copyCount;
+      try {
+        await navigator.clipboard.writeText(isKey ? key : text.replace(hidden, key));
+        b.textContent = 'Copied';
+      } catch {
+        b.textContent = 'Copy blocked';
+      }
+      setTimeout(() => {
+        if (mine === copyCount) b.textContent = 'Copy';
+      }, 1800);
+    };
+  }
+  $('#makeKey').textContent = !token ? 'Try the demo first' : key ? 'Make a new key' : 'Make a key';
+  $('#dropKey').hidden = !key;
+  $('#keyNote').textContent = key ? 'Your key is ready. It works for 24 hours, on your table only. Don’t share it.' : 'It works for 24 hours, on your table only. Don’t share it.';
+  if (!key) $('#link').textContent = '';
+}
+for (const b of document.querySelectorAll('#clients button'))
+  b.onclick = () => {
+    assistant = b.dataset.client;
+    for (const x of document.querySelectorAll('#clients button')) x.setAttribute('aria-pressed', x === b);
+    recipe();
+  };
+$('#makeKey').onclick = async () => {
+  if (!token) return $('#demo').click();
+  try {
+    sessionStorage.assistantKey = (await (await request('key', {})).json()).key;
+    recipe();
+    follow();
+  } catch (e) {
+    $('#keyNote').textContent = e.message;
+  }
+};
+$('#dropKey').onclick = async () => {
+  await request('key', {key: sessionStorage.assistantKey}, 'DELETE');
+  delete sessionStorage.assistantKey;
+  clearInterval(following);
+  recipe();
+};
+let following;
+function follow() {
+  clearInterval(following);
+  $('#link').textContent = 'Waiting for your assistant to connect.';
+  following = setInterval(async () => {
+    if (busy || document.hidden) return;
+    try {
+      const {used} = await (await request('key', undefined, 'GET')).json();
+      $('#link').textContent = used ? 'Your assistant is connected.' : 'Waiting for your assistant to connect.';
+      $('#link').classList.toggle('on', used);
+      if (!used) return;
+      const cart = await (await request('view_cart', {})).json();
+      if (busy || JSON.stringify(cart) === JSON.stringify(lastCart)) return;
+      const emptied = lastCart?.items.length && !cart.items.length;
+      clearApproval();
+      render(cart);
+      // An emptied table may mean the assistant placed the order.
+      if (emptied) {
+        const order = await (await request('track_order', {})).json();
+        if (order.order_id !== tracking) track(order);
+      }
+    } catch {
+      // Try again on the next round.
+    }
+  }, 2500);
+}
+if (token && sessionStorage.assistantKey) follow();

@@ -9,7 +9,7 @@
 <svg hidden><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol></svg>
 <header>
 <div class="brand">twiggy</div>
-<nav aria-label="Pages"><button id="browse">Home</button><button id="places" hidden>Browse</button><button id="resume" hidden>Chat</button></nav>
+<nav aria-label="Pages"><button id="browse">Home</button><button id="places" hidden>Browse</button><button id="resume" hidden>Chat</button><button id="connect">Connect</button></nav>
 <div id="who"><span id="diet"></span><small id="location"></small></div><button id="demo">Try demo</button><button id="profile">Sign in</button>
 </header>
 <main><section aria-label="Chat with Genie">
@@ -20,8 +20,14 @@
 <div id="slot"></div>
 <div id="quick"><b>Or tap one</b><button data-prompt="Kuch meetha, 150 ke andar">Kuch meetha, 150 ke andar</button><button data-prompt="Something spicy under ₹300">Spicy under ₹300</button><button data-prompt="Suggest something in 20 minutes">Here in 20 minutes</button><button data-prompt="My usual">My usual</button></div>
 <h2 id="picksTitle">On the menu</h2><div id="picks" class="cards"></div>
+<button id="connectLink">Use Twiggy from Claude or Cursor</button>
 </div><div id="shelf" hidden><h1>Open near you</h1><p id="shelfNote"></p>
-<div id="sorts" role="group" aria-label="Sort restaurants"><button data-sort="rating" aria-pressed="true">Top rated</button><button data-sort="eta" aria-pressed="false">Fastest</button><button data-sort="price" aria-pressed="false">Cheapest</button></div><ul id="rows"></ul></div><div id="thread" hidden></div></div>
+<div id="sorts" role="group" aria-label="Sort restaurants"><button data-sort="rating" aria-pressed="true">Top rated</button><button data-sort="eta" aria-pressed="false">Fastest</button><button data-sort="price" aria-pressed="false">Cheapest</button></div><ul id="rows"></ul></div><div id="hookup" hidden><h1>Order from your own assistant</h1>
+<p>Claude, Cursor and others can search, fill your table and order on Twiggy. Your diet, allergies and budget still apply.</p>
+<ol id="steps"><li><h2>Make a key</h2><p id="keyNote">It works for 24 hours, on your table only. Don’t share it.</p>
+<div id="keyRow"><button id="makeKey">Make a key</button><button id="dropKey" hidden>Turn it off</button></div></li>
+<li><h2>Add Twiggy to your assistant</h2><div id="clients" role="group" aria-label="Your assistant"><button data-client="claude" aria-pressed="true">Claude</button><button data-client="code" aria-pressed="false">Claude Code</button><button data-client="cursor" aria-pressed="false">Cursor</button><button data-client="inspector" aria-pressed="false">MCP Inspector</button></div><div id="recipe"></div></li>
+<li><h2>Ask for food there</h2><p>Try “Find me something sweet under ₹150 on Twiggy”. Keep this page open: what your assistant picks lands on your table.</p><p id="link" role="status"></p></li></ol></div><div id="thread" hidden></div></div>
 <div id="thinking" hidden><i></i><i></i><i></i><span>Genie is checking</span></div>
 <form id="compose"><input id="message" placeholder="Type your message" aria-label="Message Genie" required maxlength="500" autocomplete="off" enterkeyhint="send"><button type="button" id="voice" aria-label="Speak your order"><svg aria-hidden="true"><use href="#i-mic"/></svg><span>Speak</span></button><button id="send" aria-label="Send message"><span>Send</span><svg aria-hidden="true"><use href="#i-send"/></svg></button></form>
 <small id="engine">Demo checkout, no real charges. Food photos are illustrative.</small></section>

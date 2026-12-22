@@ -57,6 +57,7 @@ app.post(['/api/eval/token', '/api/signup', '/api/login'], async (req, res) => {
   sql('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), id, Date.now() + 86400000);
   res.json({token});
 });
+const keys = new Map();
 app.use((req, res, next) => {
   const auth = req.headers.authorization || '';
   const session = auth.startsWith('Bearer ') &&
@@ -64,7 +65,23 @@ app.use((req, res, next) => {
           .get(digest(auth.slice(7)), Date.now());
   if (!session) return res.status(401).json({error: 'Bearer token required'});
   req.uid = session.uid;
+  if (req.path === '/mcp' && keys.get(req.uid)?.hash === digest(auth.slice(7))) keys.get(req.uid).used = true;
   next();
+});
+// A key lets the user's own assistant (Claude, Cursor...) work on this account's table for a day.
+// One at a time: a new key turns the old one off.
+app.post('/api/key', (req, res) => {
+  const key = randomUUID() + randomUUID(), hash = digest(key);
+  if (keys.has(req.uid)) sql('DELETE FROM sessions WHERE hash=?').run(keys.get(req.uid).hash);
+  sql('INSERT INTO sessions VALUES(?,?,?)').run(hash, req.uid, Date.now() + 86400000);
+  keys.set(req.uid, {hash, used: false});
+  res.json({key});
+});
+app.get('/api/key', (req, res) => res.json({used: !!keys.get(req.uid)?.used}));
+app.delete('/api/key', (req, res) => {
+  sql('DELETE FROM sessions WHERE hash=? AND uid=?').run(digest(z.string().parse(req.body.key)), req.uid);
+  keys.delete(req.uid);
+  res.json({ok: true});
 });
 function state(id, fn) {
   db.exec('BEGIN IMMEDIATE');

@@ -28,6 +28,8 @@ curl -sS http://localhost:3000/api/eval/token \
 
 Checked on 23 Dec 2026 with MCP Inspector 2.20.0 over Streamable HTTP against a local server: 15 of 15 steps, from listing the eight tools (all with input and output schemas) through search, add, preview, place, track and cancel, plus refusals of a missing token, a peanut dish, a non-veg dish, a made-up confirmation and a reused one (`reports/mcp-inspector-2026-12-23.txt`). Claude Desktop and Cursor have not been tried.
 
+The site's Connect page makes such a key for the signed-in user's own table (24 hours, one at a time, can be turned off) and gives setup steps for Claude, Claude Code, Cursor and MCP Inspector; dishes the assistant adds appear on the table within a few seconds. On 23 Dec 2026 the Claude Code and MCP Inspector commands were run as shown on the page against a local server; the Claude connector and Cursor steps follow their published docs and have not been run.
+
 Copy the returned token into the Authorization header as `Bearer TOKEN`. In MCP Inspector select Streamable HTTP and use `http://localhost:3000/mcp` or the deployed HTTPS equivalent. Set ALLOWED_ORIGIN to the exact Inspector origin if it sends an Origin header from another host. The endpoint supports stateless POST and returns 405 for standalone GET and DELETE.
 
 | Tool | Example arguments |

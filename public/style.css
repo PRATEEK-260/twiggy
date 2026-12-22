@@ -112,6 +112,31 @@ transform:translate(calc(100cqw - 40px - (var(--shown) - var(--i))*var(--step)),
 .tile:hover .photo img{transform:translateY(-5px)}
 .row .note{position:absolute;left:0;right:0;top:calc(var(--head) + 278px);color:#8a2114;font-weight:600;font-size:16px}
 
+/* Connect */
+#hookup{padding-bottom:26px}
+#hookup h1{font-size:clamp(34px,3.6vw,56px);margin-top:clamp(8px,2.5vh,28px)}
+#hookup>p{color:var(--mute);font-weight:500;font-size:18px;margin-top:10px;max-width:38em}
+#steps{list-style:none;counter-reset:s;margin:22px 0 0;padding:0}
+#steps>li{counter-increment:s;position:relative;border-top:2px solid var(--ink);padding:17px 0 20px 62px}
+#steps>li:before{content:counter(s);position:absolute;left:0;top:13px;font-size:38px;line-height:1;font-weight:800;font-stretch:112%}
+#steps h2{font-size:24px;line-height:1.2}
+#steps p{margin-top:4px;max-width:40em}
+#keyRow,#clients{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+#makeKey{background:var(--ink);color:#fff;border-radius:14px;min-height:50px;padding:4px 22px 2px;font-size:18px}
+#makeKey:hover{background:#4e2047}
+#dropKey{min-height:50px;padding:0 14px}
+#clients button{background:var(--soft);border-radius:99px;min-height:44px;padding:4px 18px 2px;font-weight:600}
+#clients button[aria-pressed=true]{background:var(--ink);color:#fff}
+#recipe p{margin-top:12px}
+.copyRow{display:flex;align-items:center;gap:12px;background:var(--soft);border-radius:14px;padding:7px 7px 7px 16px;margin-top:8px}
+.copyRow pre{flex:1;min-width:0;margin:0;font:500 14.5px/1.45 ui-monospace,"Cascadia Code",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.copyRow button{flex:none;align-self:flex-start;border:2px solid var(--ink);background:#fff;border-radius:11px;min-height:44px;min-width:88px;padding:2px 12px 0}
+.copyRow button:hover:not(:disabled){background:var(--sun)}
+#link{font-weight:650;color:var(--mute)}
+#link.on{color:var(--leaf)}
+#connectLink{display:none}
+section:has(#hookup:not([hidden])) #compose{display:none}
+
 /* Conversation */
 #thread{display:flex;flex-direction:column;gap:14px;justify-content:flex-end;min-height:100%;padding:12px 0 18px}
 .user{align-self:flex-end;background:var(--ink);color:#fff;border-radius:20px 20px 5px 20px;padding:11px 20px 8px;font-size:19px;font-weight:550;max-width:80%;overflow-wrap:anywhere}
@@ -238,6 +263,8 @@ h1{font-size:clamp(38px,11.4vw,58px);margin-top:16px}
 .user{font-size:18px;max-width:86%}.said{font-size:19px}
 .ticket{grid-template-columns:1fr;padding:15px 16px 8px}.act{justify-items:stretch}
 #engine{display:none}
+#connect{display:none}header nav{gap:13px}#profile{flex:none}#connectLink{display:block;margin:16px 0 8px;min-height:44px;text-align:left;text-decoration:underline;text-decoration-color:var(--sun);text-decoration-thickness:3px;text-underline-offset:5px}
+#steps>li{padding-left:42px}#steps>li:before{font-size:30px;top:16px}.copyRow{flex-wrap:wrap;margin-left:-42px}.copyRow pre{flex-basis:100%;padding:6px 8px 0 0}
 #sorts{gap:8px;margin:14px 0}#sorts button{padding:3px 14px 1px;font-size:16px}
 .row:has(.note:not(:empty)).open{height:calc(var(--head) + 340px)}.row{--shown:2;--s:.4;--step:70px;--tile:150px;--gap:14px;--head:96px}.hit{padding-right:calc(var(--shown)*var(--step) + 34px)}.hit b{font-size:19.5px}.hit small{font-size:14.5px;line-height:1.25}.tile{transform:translate(calc(100cqw - 30px - (var(--shown) - var(--i))*var(--step)),24px) scale(var(--s))}.tile:nth-child(n+3){opacity:0}.open .tile{opacity:1}
 .followups{flex-wrap:nowrap;overflow:auto;margin:0 -16px;padding:0 16px;scrollbar-width:none}.followups button{flex:none;white-space:nowrap}
