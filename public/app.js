@@ -352,7 +352,8 @@ function cards(box, dishes) {
         'aria-label',
         (item.id ? 'Add ' : 'Request ') + item.name + (item.price ? ' for ₹' + item.price : '') +
             (item.allergens?.length ? ', contains ' + item.allergens.join(', ') : ''));
-    if (item.restaurant) add(body, 'small', item.restaurant + ' · ★ ' + item.rating.toFixed(1));
+    if (item.restaurant) add(body, 'small', item.restaurant + (item.dish_rating ? ' · dish ★ ' + item.dish_rating.toFixed(1) :
+                                                                                    ' · ★ ' + item.rating.toFixed(1)));
     if (item.flagged) {
       const flag = add(body, 'small', '⚠ Listing text ignored', 'flag');
       flag.title = 'This restaurant’s description contained instructions to the assistant. ' +
@@ -395,7 +396,7 @@ async function picks() {
   const data = await (await request('picks', undefined, 'GET')).json();
   $('#picksTitle').textContent = data.morning ? 'Breakfast picks' : 'Picks for your meal';
   $('#engine').textContent =
-      (data.model ? 'Model enabled' : 'Local matching') + ' · Demo checkout · No real charges';
+      (data.model ? 'AI model on' : 'Local matching') + ' · Demo checkout · No real charges';
   cards($('#picks'), data.picks);
   if (data.group && !poll) watchGroup();
 }

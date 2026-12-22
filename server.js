@@ -11,6 +11,7 @@ import {check, instructions, profile, run, specs} from './commerce.js';
 import {current} from './context.js';
 import {chat} from './genie.js';
 import {groups} from './groups.js';
+import {providers} from './planner.js';
 
 const db = new DatabaseSync(process.env.DB || 'twiggy.sqlite');
 db.exec(
@@ -124,7 +125,7 @@ app.get('/api/picks', (req, res) => res.json(state(req.uid, u => {
   return {
     picks,
     morning,
-    model: Boolean(process.env.LLM_API_KEY && process.env.LLM_MODEL),
+    model: providers().length > 0,
     group: !!(u.group?.expires > Date.now())
   };
 })));
@@ -149,7 +150,9 @@ app.put('/api/profile', (req, res) => res.json(state(req.uid, u => {
   u.cart = [];
   u.group = null;
   u.history = [];
-  u.suggestion = u.alternative = u.pending = u.preview = null;
+  u.suggestion = u.alternative = u.pending = u.preview = u.asked = u.kind = null;
+  u.avoid = [];
+  u.seen = [];
   u.filters = {};
   return u.profile = profile.parse(req.body);
 })));
