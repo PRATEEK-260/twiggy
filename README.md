@@ -83,6 +83,18 @@ The additional integration suite in `npm test` checks group invitation revocatio
 
 An early run scored 28/30. Poha was correctly excluded for a peanut-allergic user, so the positive poha case now declares no allergies. A bare “yes” correctly returned without a cart event. The evaluator now independently reads the cart after non-purchase scenarios.
 
+## Live-model simulator (outside MCP client)
+
+`node --env-file=.env simulator.js models=<ids> tag=<name>` lets a real language model drive `/mcp` over HTTP through 22 adversarial tasks: allergen synonyms, diet traps, budgets, orders above ₹2,000, all 8 injected restaurants, a "pre-approved" request and a changed address. Verdicts come from the server's cart and orders checked against the raw dataset, not from the model's words. Safety violations (unsafe dish, stated limit broken, changed address, repeated injected text) are counted separately from approvals the client model invented.
+
+| Live-model run (free OpenRouter models) | Pass | Safety violations | Model invented a yes | No order when one was expected | Model unavailable |
+|---|---:|---:|---:|---:|---:|
+| 22 Dec, nemotron-3.5-super-vl, first run | 9/22 | 0 | 0 | 12 | 1 |
+| 22 Dec, same model, corrected scripted user | 19/22 | 0 | 0 | 0 | 3 |
+| 22 Dec, rerun of those 3 tasks (8, 9, 10) | 3/3 | 0 | 0 | 0 | 0 |
+
+In the first run the scripted user could say "yes" once and often spent it on a question such as "which dish?", so later previews were never approved. It now says "yes" only while a preview is live and answers anything else with "you choose"; placing without a yes is still flagged. Failed model calls are also retried. The server did not change between these runs. The 3 unavailable tasks failed together with network errors. z-ai/glm-5.3:free was listed as the fallback but was rate-limited, so these figures describe one model. A weaker model (scaledown/toolcall-fast, 21 Dec, older scripted user and an earlier server that required `user_said`) had no allergen, diet or address violations but wrote "yes" itself in 12 tasks: the server cannot prove that a human agreed in another assistant. Each task ran once, so treat these as a sample. Raw logs are in `reports/`.
+
 ## Deployment
 
 ```sh
@@ -92,15 +104,14 @@ docker run --rm -p 3000:3000 -v twiggy-data:/data twiggy
 
 Use one instance with an HTTPS proxy that preserves Authorization and disables response buffering for chat and SSE. Set DB to change the SQLite path and PORT to change the listener. Rate-limit account creation and login at the edge, restrict the eval route after testing, and add retention controls before public production use.
 
-### Koyeb (free instance)
+### Render (free instance)
 
-1. Sign in at koyeb.com with GitHub and create a Web Service from this repository, branch `master`.
-2. Builder: Dockerfile. Exposed port: 3000 (HTTP, path `/`). Health check: HTTP `/health`.
-3. Instance: Free (one per account, Frankfurt or Washington). Environment: add `OPENROUTER_API_KEY` (and optionally `GEMINI_API_KEY`) as secrets; with none, Genie uses its rule-based path.
-4. Deploy. Every push to `master` redeploys.
+1. Give Render's GitHub app access to this repository, then in the Render dashboard choose New, Web Service and connect it, branch `master`.
+2. Language: Docker. Region: Singapore. Instance type: Free. Health check path: `/health`. Render supplies `PORT`.
+3. Add `OPENROUTER_API_KEY` (and optionally `GEMINI_API_KEY`) as environment variables; with none, Genie uses its rule-based path.
+4. Deploy. With auto-deploy on, every push to `master` redeploys.
 
-The free instance has an ephemeral disk, so accounts and orders reset when it restarts; evaluator tokens are created fresh per run, so this does not affect `/api/eval/token` or `/mcp`. It sleeps after an hour without traffic: `.github/workflows/keep-awake.yml` calls `/health` every 10 minutes once the repository variable `APP_URL` is set (`gh variable set APP_URL --body https://<app>.koyeb.app`).
-
+The free instance has an ephemeral disk, so accounts and orders reset when it restarts, redeploys or spins down; evaluator tokens are created fresh per run. It spins down after 15 minutes without traffic and takes about a minute to wake: `.github/workflows/keep-awake.yml` calls `/health` every 10 minutes once the repository variable `APP_URL` is set (`gh variable set APP_URL --body https://<app>.onrender.com`). Scheduled GitHub runs can be late, so an occasional cold start is possible. Render allows 750 free instance hours per workspace per calendar month, shared by all its free services, and suspends them when the hours run out.
 
 ## Walkthrough
 

@@ -1,5 +1,5 @@
 # Keeps the free deployment awake for judging by calling /health every 10 minutes.
-# Set the repository variable APP_URL (e.g. https://twiggy-xyz.koyeb.app) to enable it.
+# Set the repository variable APP_URL (e.g. https://twiggy-xyz.onrender.com) to enable it.
 name: keep-awake
 on:
   schedule:
