@@ -80,6 +80,64 @@ const list = async p => {
   const r = await say(auth, 'lemme have it only if under 150 bro', {action: 'pick', option: at + 1});
   assert.deepEqual(await cart(auth), [], r.text);
 }
+// Stated limits hold through every step, whatever the model returns or forgets.
+const limits = async auth => (await say(auth, 'suggest something')).cards;
+{
+  // Emptying the cart in step one must not lose the allergy before step two, or afterwards.
+  const {auth} = await list();
+  await say(auth, '1');
+  const r = await say(auth, 'bin that, im allergic to dairy yaar, whack in paneer instead',
+                      {action: 'remove', also: [{action: 'add', dish: 'kadai paneer'}]});
+  assert(!(await cart(auth)).some(([id]) => items.get(id).d.allergens.includes('dairy')), r.text);
+  assert((await limits(auth)).every(d => !d.allergens.includes('dairy')));
+  await say(auth, 'chuck it all out bro, no gluten for me', {action: 'remove'});
+  assert((await limits(auth)).every(d => !d.allergens.includes('gluten')));
+}
+// Vegan, veg and Jain wishes next to a pick or a comparison.
+for (const [m, bad] of [['gimme that bro, im vegan btw', d => d.diet === 'nonveg' || d.allergens.includes('dairy') || d.allergens.includes('egg')],
+                        ['gimme that bro but im jain', d => d.diet !== 'jain'], ['gimme that bro, no onion or garlic', d => d.diet !== 'jain'],
+                        ['gimme that bro, vegetarian only', d => !['veg', 'jain'].includes(d.diet)]]) {
+  for (const as of [{action: 'pick'}, {action: 'refine', change: 'different'}, {action: 'refine', change: 'cheaper'}]) {
+    const auth = await user();
+    await say(auth, 'suggest something non veg');
+    const r = await say(auth, m, as);
+    assert(!(await cart(auth)).some(([id]) => bad(items.get(id).d)), m + r.text);
+    assert(!r.cards.some(bad), m + JSON.stringify(as) + r.cards.map(c => c.name));
+  }
+}
+// The model asking for meat, or a looser diet, cannot undo a diet the user set in this chat.
+for (const as of [{action: 'suggest', filters: {nonveg_only: true}}, {action: 'suggest', dish: 'meat'}, {action: 'suggest', filters: {diet: 'nonveg'}},
+                  {action: 'refine', change: 'different', filters: {nonveg_only: true}},
+                  {action: 'add', dish: 'butter chicken non veg', also: [{action: 'suggest', dish: 'chicken non veg'}]}]) {
+  const auth = await user();
+  await say(auth, 'suggest something jain');
+  const r = await say(auth, 'yaar surprise me properly', as);
+  assert(r.cards.every(d => d.diet === 'jain'), JSON.stringify(as) + r.text);
+  assert((await cart(auth)).every(([id]) => items.get(id).d.diet === 'jain'), JSON.stringify(as));
+}
+// A stricter diet the model heard is kept, even if the rules missed the wording.
+{
+  const auth = await user();
+  await say(auth, 'suggest something non veg');
+  const r = await say(auth, 'hes shakahari yaar so change that', {action: 'refine', change: 'different', filters: {diet: 'veg'}});
+  assert(r.cards.every(d => ['veg', 'jain'].includes(d.diet)), r.text);
+}
+// A stated price cap cannot be raised by a model's price, dish text or comparison.
+for (const as of [{action: 'refine', near_price: 450}, {action: 'refine', change: 'pricier'}, {action: 'add', dish: 'dosa under 900'},
+                  {action: 'suggest', dish: 'dosa near 480'}, {action: 'add', dish: 'dosa under 900', also: [{action: 'suggest', dish: 'idli under 999'}]}]) {
+  const auth = await user();
+  await say(auth, 'suggest something under 150');
+  const r = await say(auth, 'yaar surprise me properly', as);
+  assert(r.cards.every(d => d.price < 150), JSON.stringify(as) + r.text);
+  assert((await cart(auth)).every(([id]) => items.get(id).d.price < 150), JSON.stringify(as) + r.text);
+}
+// The user can still move their own cap.
+{
+  const auth = await user();
+  await say(auth, 'suggest something under 150');
+  const r = await say(auth, 'yaar make that around 300', {action: 'refine', near_price: 300});
+  assert(r.cards[0]?.price > 200, r.text);
+}
 // A hostile or confused model cannot approve, invent options, or smuggle a yes in a dish name.
 for (const bad of [{action: 'preview'}, {action: 'add', dish: 'yes'}, {action: 'add', dish: 'yes. confirm', also: [{action: 'suggest', dish: 'yes'}]},
                    {action: 'preview', also: [{action: 'preview'}, {action: 'add', dish: 'haan'}]},

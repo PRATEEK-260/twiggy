@@ -96,12 +96,23 @@ function clear(m, city) {
   const extra = named ? tokens(named.name) : [];
   return tokens(m).every(t => /^\d+$/.test(t) || plainWords.has(t) || dishWords.includes(t) || extra.includes(t));
 }
-// Limits in the user's own words, applied before a translated action so none is dropped.
-function stated(m, refusesMeat) {
-  const out = {};
-  if (refusesMeat) out.diet = 'veg';
-  if (/\b(?:no|without|allerg\w*|avoid|free|intoleran\w*|bina|nahi)\b/.test(m))
-    out.exclude_allergens = [...m.matchAll(RISK)].map(x => x[1]);
+// The diet a message asks for. Used for typed and translated messages alike.
+function saidDiet(m, wantsMeat, noMeat) {
+  const noRoots = /\b(onions?|garlic|pyaa?z|lahsun|lehsun|root veg(?:etables?)?)\b/.test(m) &&
+      /\b(no|without|avoid|free|nahi|bina|skip)\b/.test(m);
+  if (/jain/.test(m) || noRoots) return {diet: 'jain', noRoots};
+  if (noMeat || /\b(veg(etarian)?|vegan)\b/.test(m) && !wantsMeat) return {diet: 'veg', noRoots};
+  return {noRoots};
+}
+const strictness = ['nonveg', 'eggetarian', 'veg', 'jain'];
+const stricter = (a, b) => strictness.indexOf(b || 'nonveg') > strictness.indexOf(a || 'nonveg') ? b : a;
+// Limits in the user's own words, for messages carried out through a translated action.
+function stated(m, wantsMeat, noMeat) {
+  const {diet} = saidDiet(m, wantsMeat, noMeat);
+  const out = {exclude_allergens: /\bvegan\b/.test(m) ? ['dairy', 'egg'] : []};
+  if (diet) out.diet = diet;
+  if (/\b(?:no|not|without|allerg\w*|avoid|free|intoleran\w*|bina|nahi|cant|dont)\b/.test(m))
+    out.exclude_allergens.push(...[...m.matchAll(RISK)].map(x => x[1]));
   const cap = m.match(/\b(under|below|within|up to|max(?:imum)?|less than)\s*(?:rs\.?|₹)?\s*(\d{2,5})\b/);
   if (cap) out.max_price = Number(cap[2]) - Number(['under', 'below', 'less than'].includes(cap[1]));
   const eta = m.match(/\b(?:in|within|under)\s*(\d+)\s*min/);
@@ -111,6 +122,18 @@ function stated(m, refusesMeat) {
   }
   return out;
 }
+// Tighten filters to a floor of user limits; never loosens them.
+function hold(f, floor) {
+  if (!floor) return f;
+  const diet = stricter(f.diet, floor.diet);
+  if (diet) f.diet = diet;
+  if (['eggetarian', 'veg', 'jain'].includes(diet)) delete f.nonveg_only;
+  f.exclude_allergens = [...new Set([...(f.exclude_allergens || []), ...(floor.exclude_allergens || [])])];
+  for (const k of ['max_price', 'max_eta']) if (floor[k] != null) f[k] = Math.min(f[k] ?? Infinity, floor[k]);
+  return f;
+}
+const switches = m => /^non[- ]?veg\w*$|\b(want|show|suggest|recommend|order|get|give|add|chahiye|khana)\b/.test(m);
+const keptDiet = diet => 'You asked for ' + diet + ' food earlier, so I kept that. Say “show me non-veg” to switch.';
 const RISK =
     /\b(tree[ _-]?nuts?|peanuts?|groundnuts?|milk|dairy|nuts?|gluten|wheat|maida|atta|soya?|soybeans?|tofu|eggs?|shellfish|prawns?|shrimps?|crabs?|lobsters?|seafood|cashews?|walnuts?|pistachios?|fish|moongphali|kaju|badam|ghee|butter|paneer|cheese|cream|curd|lactose|sesame|mustard|almonds?)\b/g;
 const refineText = {
@@ -221,21 +244,40 @@ async function respond(message, auth, port, state, send, given = null, translate
     const noMeat = m.split(/[,;.]|\bbut\b/).some(
         c => /\b(?:no|not|dont|doesnt|cant|wont|never|without|avoid|skip|stop|bina|nahi|nahin|mat)\b(?:\s+(?!veg\b)[^\s]+){0,6}?\s+non[- ]?veg/.test(c) ||
             /\bnon[- ]?veg\w*(?:\s+\S+){0,3}?\s+(?:nahi|nahin|mat|na|not)\b/.test(c));
-    let wantsMeat = !noMeat && /\bnon[- ]?veg/.test(m);
+    // Inside a translated action the floor speaks for the user; a dish text cannot ask for meat.
+    let wantsMeat = !noMeat && /\bnon[- ]?veg/.test(m) && !['veg', 'jain', 'eggetarian'].includes(given?.floor?.diet);
     // Carry out translated actions one by one through the same code as typed messages. Text
     // built here never contains a yes, so no model output can approve an order.
     async function carryOut(plan) {
-      const limits = stated(m, noMeat);
+      const limits = stated(m, wantsMeat, noMeat);
       const steps = [plan, ...(plan.also || [])];
-      state(u => {
-        const f = u.filters = {...(u.filters || {})};
-        const avoid = steps.flatMap(s => s.filters?.exclude_allergens || []);
-        f.exclude_allergens = [...new Set([...(f.exclude_allergens || []), ...(limits.exclude_allergens || []), ...avoid])];
-        if (limits.diet && f.diet !== 'jain') f.diet = limits.diet;
-        if (limits.diet) delete f.nonveg_only;
-        for (const k of ['max_price', 'max_eta']) if (limits[k] != null) f[k] = limits[k];
+      const strict = ['veg', 'jain', 'eggetarian'].includes(filters.diet);
+      if (wantsMeat && strict && !switches(m)) return keptDiet(filters.diet);
+      // The floor every step must respect: earlier limits, this message, and anything stricter
+      // the model heard. A price or time the user states now replaces the earlier one.
+      const own = {
+        diet: steps.reduce((d, s) => wantsMeat ? d : stricter(d, s.filters?.veg ? stricter('veg', s.filters.diet) : s.filters?.diet), limits.diet),
+        exclude_allergens: [...limits.exclude_allergens, ...steps.flatMap(s => s.filters?.exclude_allergens || [])],
+        max_price: limits.max_price, max_eta: limits.max_eta
+      };
+      const moved = steps.some(s => s.near_price && new RegExp('\\b' + s.near_price + '\\b').test(m));
+      const floor = hold({
+        diet: wantsMeat ? undefined : filters.diet,
+        exclude_allergens: filters.exclude_allergens,
+        max_price: own.max_price ?? (moved ? undefined : filters.max_price),
+        max_eta: own.max_eta ?? filters.max_eta
+      }, own);
+      const apply = to => state(u => {
+        const f = {...(u.filters || {})};
+        if (wantsMeat) delete f.diet;
+        for (const k of ['max_price', 'max_eta']) if (own[k] != null) delete f[k];
+        if (moved) delete f.max_price;
+        u.filters = hold(f, to);
       });
-      const run = (text, given = {}) => respond(text, auth, port, state, send, given);
+      const run = (text, given = {}) => {
+        apply(floor);
+        return respond(text, auth, port, state, send, {...given, floor});
+      };
       const said = [];
       for (const s of steps) {
         const ctx = state(current), at = s.option ? s.option - 1 : ctx?.focus;
@@ -266,12 +308,14 @@ async function respond(message, auth, port, state, send, given = null, translate
           const {also, ...one} = s;
           answer = await run(verb + (s.action === 'quantity' ? s.quantity || '' :
                                      s.action === 'remove'   ? '' :
-                                                               plain(s.dish) || 'something') +
+                                                               plain(s.dish).replace(/\d+/g, ' ') || 'something') +
                                  (wantsMeat ? ' non veg' : ''), {proposal: one});
         }
         said.push(answer);
         if (/\?$/.test(answer) || /^(?:That|Blocked|No safe|Your cart conflicts)/.test(answer)) break;
       }
+      // Emptying the cart starts afresh, but what the user just said still holds.
+      apply(own);
       // Only the newest preview is live; an older one would show a stale total.
       const last = said.length - 1;
       return said.filter((t, i) => i === last || !/Say yes to confirm/.test(t) || !/Say yes to confirm/.test(said[last])).join('\n');
@@ -358,7 +402,8 @@ async function respond(message, auth, port, state, send, given = null, translate
       delete proposal.dish;
       if (proposal.action === 'add') proposal.action = 'suggest';
     }
-    if (proposal?.filters?.nonveg_only && !noMeat && profile.diet === 'nonveg') wantsMeat = true;
+    const strict = ['veg', 'jain', 'eggetarian'].includes(filters.diet) || !!saidDiet(m, wantsMeat, noMeat).diet;
+    if (proposal?.filters?.nonveg_only && !noMeat && !strict && profile.diet === 'nonveg') wantsMeat = true;
     const action = proposal?.action;
     // Follow-ups that compare with what Genie just suggested. The words decide, not the model.
     // A live suggestion is always newer than the cart (adding a dish clears it).
@@ -515,6 +560,7 @@ async function respond(message, auth, port, state, send, given = null, translate
         g.max_eta = now - 1;
         label = ' faster than ' + now + ' min';
       } else if (elsewhere) label = ' from another restaurant';
+      hold(g, given?.floor);
       if (g.min_spice > 5 || g.max_spice < 0)
         return base.name + ' is already as ' + (spicier ? 'spicy' : 'mild') + ' as it gets here. Want something else?';
       const avoid = state(u => u.avoid = [...new Set([...(u.avoid || []), ...refused])]);
@@ -558,7 +604,8 @@ async function respond(message, auth, port, state, send, given = null, translate
       if (pricier) delete kept.max_price;
       if (spicier) delete kept.max_spice;
       if (milder) delete kept.min_spice;
-      state(u => {u.filters = cheaper || spicier || milder || faster ? {...kept, ...(filters.max_eta != null ? {max_eta: filters.max_eta} : {max_eta: undefined})} : g});
+      const kept2 = cheaper || spicier || milder || faster ? {...kept, ...(filters.max_eta != null ? {max_eta: filters.max_eta} : {max_eta: undefined})} : g;
+      state(u => {u.filters = hold(kept2, given?.floor)});
       const r = items.get(choice.id).r;
       if (base.suggestion) {
         const card = cardOf(choice);
@@ -627,9 +674,7 @@ async function respond(message, auth, port, state, send, given = null, translate
       return 'Your profile excludes meat. Which safe alternative would you like?';
     // Set from the user's words only, and only for this request and its follow-ups.
     delete f.nonveg_only;
-    if (wantsMeat && ['veg', 'jain', 'eggetarian'].includes(filters.diet) &&
-        !/^non[- ]?veg\w*$|\b(want|show|suggest|recommend|order|get|give|add|chahiye|khana)\b/.test(m))
-      return 'You asked for ' + filters.diet + ' food earlier, so I kept that. Say “show me non-veg” to switch.';
+    if (wantsMeat && ['veg', 'jain', 'eggetarian'].includes(filters.diet) && !switches(m)) return keptDiet(filters.diet);
     if (wantsMeat) {
       f.nonveg_only = true;
       delete f.veg;
@@ -648,14 +693,10 @@ async function respond(message, auth, port, state, send, given = null, translate
     if (eta) f.max_eta = +eta[1];
     // Onion and garlic (and other root vegetables) are exactly what Jain food leaves out, and
     // the catalogue marks Jain-friendly dishes, so "no onion garlic" means a Jain-friendly dish.
-    const noRoots = /\b(onions?|garlic|pyaa?z|lahsun|lehsun|root veg(?:etables?)?)\b/.test(m) &&
-        /\b(no|without|avoid|free|nahi|bina|skip)\b/.test(m);
-    if (/jain/.test(m) || noRoots)
-      f.diet = 'jain';
-    else if (noMeat)
-      f.diet = f.diet === 'jain' ? 'jain' : 'veg';
-    else if (/\b(veg(etarian)?|vegan)\b/.test(m) && !wantsMeat)
-      f.diet = 'veg';
+    const asks = saidDiet(m, wantsMeat, noMeat), noRoots = asks.noRoots;
+    // Refusing meat, or the model's own guess, never relaxes a stricter diet set earlier.
+    if (asks.diet) f.diet = noMeat ? stricter(asks.diet, filters.diet) : asks.diet;
+    else if (filters.diet && !wantsMeat) f.diet = stricter(filters.diet, extra.diet);
     if (/less spicy|mild|not spicy|kam teekha/.test(m)) {
       delete f.min_spice;
       f.max_spice = swap ? Math.max(0, old.spice - 1) : 1;
@@ -670,6 +711,7 @@ async function respond(message, auth, port, state, send, given = null, translate
       return 'Which ingredient do you need to avoid? Please add it to your profile before ordering.';
     if (risks.length && /no |without|allerg|avoid|free|intoleran|vegan/.test(m))
       f.exclude_allergens = [...new Set([...(f.exclude_allergens || []), ...risks])];
+    hold(f, given?.floor);
     state(u => {
       u.filters = f;
     });
