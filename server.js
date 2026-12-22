@@ -16,6 +16,9 @@ import {providers} from './planner.js';
 const db = new DatabaseSync(process.env.DB || 'twiggy.sqlite');
 db.exec(
     'CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,password BLOB,state TEXT);CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid TEXT,expires INTEGER)');
+// 'login' sessions are the person; 'assistant' ones are Connect keys, which only reach /mcp.
+if (!db.prepare('PRAGMA table_info(sessions)').all().some(c => c.name === 'kind'))
+  db.exec("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'login'");
 const sql = s => db.prepare(s);
 const digest = t => createHash('sha256').update(t).digest('hex');
 const app = express();
@@ -54,33 +57,46 @@ app.post(['/api/eval/token', '/api/signup', '/api/login'], async (req, res) => {
         'Account already exists');
   }
   const token = randomUUID() + randomUUID();
-  sql('INSERT INTO sessions VALUES(?,?,?)').run(digest(token), id, Date.now() + 86400000);
+  sql("INSERT INTO sessions(hash,uid,expires,kind) VALUES(?,?,?,'login')").run(digest(token), id, Date.now() + 86400000);
   res.json({token});
 });
-const keys = new Map();
+const connected = new Set();  // Only for the "assistant is connected" line on the page.
 app.use((req, res, next) => {
   const auth = req.headers.authorization || '';
   const session = auth.startsWith('Bearer ') &&
-      sql('SELECT uid FROM sessions WHERE hash=? AND expires>?')
+      sql('SELECT uid,kind FROM sessions WHERE hash=? AND expires>?')
           .get(digest(auth.slice(7)), Date.now());
   if (!session) return res.status(401).json({error: 'Bearer token required'});
   req.uid = session.uid;
-  if (req.path === '/mcp' && keys.get(req.uid)?.hash === digest(auth.slice(7))) keys.get(req.uid).used = true;
+  if (session.kind !== 'login') {
+    // An assistant can order, but cannot change the profile, make keys or read the account.
+    if (req.path !== '/mcp') return res.status(403).json({error: 'This key only works at /mcp'});
+    connected.add(req.uid);
+  }
   next();
 });
 // A key lets the user's own assistant (Claude, Cursor...) work on this account's table for a day.
 // One at a time: a new key turns the old one off.
+const dropKeys = uid => {
+  sql("DELETE FROM sessions WHERE uid=? AND kind='assistant'").run(uid);
+  connected.delete(uid);
+};
 app.post('/api/key', (req, res) => {
-  const key = randomUUID() + randomUUID(), hash = digest(key);
-  if (keys.has(req.uid)) sql('DELETE FROM sessions WHERE hash=?').run(keys.get(req.uid).hash);
-  sql('INSERT INTO sessions VALUES(?,?,?)').run(hash, req.uid, Date.now() + 86400000);
-  keys.set(req.uid, {hash, used: false});
+  const key = randomUUID() + randomUUID();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    dropKeys(req.uid);
+    sql("INSERT INTO sessions(hash,uid,expires,kind) VALUES(?,?,?,'assistant')").run(digest(key), req.uid, Date.now() + 86400000);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
   res.json({key});
 });
-app.get('/api/key', (req, res) => res.json({used: !!keys.get(req.uid)?.used}));
+app.get('/api/key', (req, res) => res.json({used: connected.has(req.uid)}));
 app.delete('/api/key', (req, res) => {
-  sql('DELETE FROM sessions WHERE hash=? AND uid=?').run(digest(z.string().parse(req.body.key)), req.uid);
-  keys.delete(req.uid);
+  dropKeys(req.uid);
   res.json({ok: true});
 });
 function state(id, fn) {

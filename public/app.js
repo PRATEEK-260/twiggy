@@ -892,7 +892,7 @@ $('#makeKey').onclick = async () => {
   }
 };
 $('#dropKey').onclick = async () => {
-  await request('key', {key: sessionStorage.assistantKey}, 'DELETE');
+  await request('key', undefined, 'DELETE');
   delete sessionStorage.assistantKey;
   clearInterval(following);
   recipe();

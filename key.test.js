@@ -31,13 +31,29 @@ const peanut = await run('add_to_cart', {dish_id: 'nope'});
 assert(peanut.isError);
 await client.close();
 
+// The key orders food and nothing else: no profile changes, no new keys, no switching itself off, no chat.
+const before = await (await call('profile', owner, undefined, 'GET')).json();
+for (const [path, body, method] of [
+       ['profile', {...before, allergens: []}, 'PUT'], ['profile', undefined, 'GET'], ['key', {}, 'POST'], ['key', undefined, 'DELETE'],
+       ['view_cart', {}, 'POST'], ['chat', {message: 'hi'}, 'POST'], ['group', {}, 'POST'], ['events', undefined, 'GET'], ['nothing', {}, 'POST']])
+  assert.equal((await call(path, key, body, method)).status, 403, method + ' ' + path);
+assert.deepEqual(await (await call('profile', owner, undefined, 'GET')).json(), before);
+
 // Another account cannot turn it off; a new key replaces the old one; turning it off works at once.
-await call('key', stranger, {key}, 'DELETE');
-assert.equal((await call('view_cart', key, {})).status, 200);
+const works = async k => {
+  try {
+    await (await connect(3000, 'Bearer ' + k)).close();
+    return true;
+  } catch {
+    return false;
+  }
+};
+await call('key', stranger, undefined, 'DELETE');
+assert(await works(key));
 const {key: second} = await (await call('key', owner, {})).json();
-assert.equal((await call('view_cart', key, {})).status, 401, 'old key is off');
-assert.equal((await call('view_cart', second, {})).status, 200);
-await call('key', owner, {key: second}, 'DELETE');
-assert.equal((await call('view_cart', second, {})).status, 401);
+assert(!await works(key), 'old key is off');
+assert(await works(second));
+await call('key', owner, undefined, 'DELETE');
+assert(!await works(second), 'turned off');
 assert.equal((await call('view_cart', owner, {})).status, 200, 'the owner stays signed in');
 console.log('Passed assistant key: shared table, one at a time, turned off by its owner only');
