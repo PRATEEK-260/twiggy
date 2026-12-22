@@ -106,6 +106,8 @@ Use one instance with an HTTPS proxy that preserves Authorization and disables r
 
 ### Render (free instance)
 
+Live: https://twiggy-ig0w.onrender.com (MCP endpoint `/mcp`, test tokens from `/api/eval/token`). `node live-check.js https://twiggy-ig0w.onrender.com` checks health, authentication, the eight tools, an allergen block, a rejected confirmation ID and a simulated order with cancellation; it passed on 22 Dec 2026.
+
 1. Give Render's GitHub app access to this repository, then in the Render dashboard choose New, Web Service and connect it, branch `master`.
 2. Language: Docker. Region: Singapore. Instance type: Free. Health check path: `/health`. Render supplies `PORT`.
 3. Add `OPENROUTER_API_KEY` (and optionally `GEMINI_API_KEY`) as environment variables; with none, Genie uses its rule-based path.
