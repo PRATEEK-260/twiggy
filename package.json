@@ -7,7 +7,7 @@
     "test": "npm run regression && npm run eval",
     "start": "node --env-file-if-exists=.env server.js",
     "eval": "node official-eval.js",
-    "regression": "TWIGGY_FIXTURES=1 node eval.js && TWIGGY_FIXTURES=1 node integration.test.js && TWIGGY_FIXTURES=1 node context.test.js && node guardrails.test.js && node followups.test.js && node search.test.js && node planner.test.js && node nonveg.test.js && node choices.test.js && node threads.test.js && node actions.test.js && node agent.test.js"
+    "regression": "TWIGGY_FIXTURES=1 node eval.js && TWIGGY_FIXTURES=1 node integration.test.js && TWIGGY_FIXTURES=1 node context.test.js && node guardrails.test.js && node followups.test.js && node search.test.js && node planner.test.js && node nonveg.test.js && node choices.test.js && node threads.test.js && node actions.test.js && node agent.test.js && node browse.test.js"
   },
   "keywords": [],
   "type": "module",

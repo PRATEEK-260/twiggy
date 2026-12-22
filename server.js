@@ -129,6 +129,17 @@ app.get('/api/picks', (req, res) => res.json(state(req.uid, u => {
     group: !!(u.group?.expires > Date.now())
   };
 })));
+// Every open restaurant with the dishes this profile can eat, one size per dish (the cheapest).
+app.get('/api/browse', (req, res) => res.json(state(req.uid, u => ({
+  restaurants: run(u, 'search_restaurants', {limit: 120}).restaurants.map(({matches, ...r}) => {
+    const dishes = new Map();
+    for (const d of run(u, 'get_menu', {restaurant_id: r.id}).menu) {
+      const name = d.name.replace(/ \(.*\)$/, '');
+      if (!dishes.has(name) || d.price < dishes.get(name).price) dishes.set(name, d);
+    }
+    return {...r, dishes: [...dishes.values()].sort((a, b) => b.rating - a.rating)};
+  }).filter(r => r.dishes.length)
+}))));
 app.get('/api/context', (req, res) => res.json(state(req.uid, u => {
   const ctx = current(u);
   if (!ctx) return {};

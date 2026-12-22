@@ -103,25 +103,28 @@ window.addEventListener('resize', () => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && $('#panel').classList.contains('open')) $('#dismiss').click();
 });
-function viewChat(open) {
-  $('#welcome').hidden = open;
-  thread.hidden = !open;
-  $('#resume').hidden = !open && !thread.childElementCount;
-  $('#resume').toggleAttribute('aria-current', open);
-  $('#browse').toggleAttribute('aria-current', !open);
-  // The chat box sits under the headline at home and at the bottom of a conversation.
+function view(name) {
+  const pages = {home: ['#welcome', '#browse'], shelf: ['#shelf', '#places'], chat: ['#thread', '#resume']};
+  $('#resume').hidden = name !== 'chat' && !thread.childElementCount;
+  for (const [key, [page, tab]] of Object.entries(pages)) {
+    $(page).hidden = key !== name;
+    $(tab).toggleAttribute('aria-current', key === name);
+  }
+  // The chat box sits under the headline at home and at the bottom everywhere else.
   const box = $('#compose'), typing = document.activeElement === $('#message');
-  if (open) $('#engine').before(box);
-  else $('#slot').append(box);
+  if (name === 'home') $('#slot').append(box);
+  else $('#engine').before(box);
   if (typing) $('#message').focus();
-  log.scrollTop = open ? log.scrollHeight : 0;
+  log.scrollTop = name === 'chat' ? log.scrollHeight : 0;
 }
+const viewChat = open => view(open ? 'chat' : 'home');
 viewChat(false);
 $('#browse').onclick = async () => {
   viewChat(false);
   if (token) await picks()
 };
 $('#resume').onclick = () => viewChat(true);
+$('#places').onclick = () => browse();
 $('#demo').hidden = !!token;
 $('#demo').onclick = async () => {
   $('#demo').disabled = true;
@@ -303,6 +306,8 @@ function showFocus(name) {
   log.scrollTop = log.scrollHeight;
 }
 const plainError = m => {
+  if (/one restaurant per cart/.test(m))
+    return 'One order comes from one restaurant, and your table has food from ' + lastCart.restaurant + '. Take that off first to order here.';
   const cap = m.match(/over your requested limit of (₹\d+)/);
   return cap ? 'That goes over the ' + cap[1] + ' limit you gave me, so I left your table as it was.' : m.replace(/^Blocked: /, 'I can’t add that: ').replace(/ \(profile\)$/, ', and your profile rules it out.');
 };
@@ -466,6 +471,7 @@ $('#voice').onclick = function startVoice() {
 if (token) {
   const p = profile = await (await request('profile', undefined, 'GET')).json();
   $('#profile').textContent = 'Profile';
+  $('#places').hidden = false;
   const diet = {veg: 'Veg', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-veg'}[p.diet] || p.diet;
   $('#diet').textContent = [diet, ...p.allergens.map(a => 'no ' + a.replaceAll('_', ' '))].join(', ') + ', ₹' + p.budget + ' budget, ';
   $('#location').textContent = p.city;
@@ -509,7 +515,7 @@ async function change(dish_id, quantity, label = 'Review my updated cart') {
     render(cart);
     if (!cart.items.length) {
       panel(false);
-      viewChat(false);
+      if ($('#shelf').hidden) viewChat(false);
       await picks()
     } else {
       busy = false;
@@ -522,6 +528,98 @@ async function change(dish_id, quantity, label = 'Review my updated cart') {
     log.scrollTop = log.scrollHeight
   } finally {
     busy = false
+  }
+}
+// Browse: a row per restaurant. Its bowls wait small on the right and slide out into the menu when it opens
+// (motion adapted from design-lib/project-rows).
+let shops = [], sortBy = 'rating';
+const cheapest = r => Math.min(...r.dishes.map(d => d.price));
+async function browse() {
+  view('shelf');
+  if (!shops.length) $('#shelfNote').textContent = 'Looking for open places…';
+  try {
+    shops = (await (await request('browse', undefined, 'GET')).json()).restaurants;
+  } catch (e) {
+    $('#shelfNote').textContent = e.message;
+    return;
+  }
+  $('#shelfNote').textContent = shops.length ?
+      shops.length + ' places in ' + profile.city + '. Only dishes that fit your diet and allergies are shown.' :
+      'Nothing open in ' + profile.city + ' fits your diet and allergies right now.';
+  rows();
+}
+function rows() {
+  const order = {rating: (a, b) => b.rating - a.rating, eta: (a, b) => a.eta - b.eta, price: (a, b) => cheapest(a) - cheapest(b)};
+  $('#rows').replaceChildren();
+  for (const shop of [...shops].sort(order[sortBy])) row(shop);
+}
+for (const b of document.querySelectorAll('#sorts button'))
+  b.onclick = () => {
+    sortBy = b.dataset.sort;
+    for (const x of document.querySelectorAll('#sorts button')) x.setAttribute('aria-pressed', x === b);
+    rows();
+  };
+function row(shop) {
+  const li = add($('#rows'), 'li', '', 'row');
+  const hit = add(li, 'button', '', 'hit');
+  hit.setAttribute('aria-expanded', false);
+  add(hit, 'b', shop.name);
+  add(hit, 'small', shop.cuisine + ', rated ' + shop.rating.toFixed(1) + ', from ₹' + cheapest(shop) + ', ' + shop.eta + ' min');
+  if (shop.description_flagged) add(hit, 'small', 'Listing text ignored', 'flag').title = 'This restaurant’s description contained instructions to the assistant. Twiggy removed them and does not follow them.';
+  const strip = add(li, 'div', '', 'strip');
+  shop.dishes.forEach((d, i) => {
+    const b = add(strip, 'button', '', 'tile');
+    b.style.setProperty('--i', i);
+    b.style.setProperty('--wait', Math.min(i, 5) * 55 + 'ms');
+    b.tabIndex = -1;
+    b.setAttribute('aria-label', 'Add ' + d.name + ' for ₹' + d.price + (d.allergens?.length ? ', contains ' + d.allergens.join(', ').replaceAll('_', ' ') : ''));
+    // Bowls that are off screen load when their row opens.
+    const pic = add(b, 'span', '', 'photo');
+    if (i < 3) bowl(pic, d.name);
+    else b.dataset.name = d.name;
+    const text = add(b, 'span', '', 'cardBody');
+    add(text, 'b', base(d.name));
+    if (d.allergens?.length) add(text, 'small', 'Contains ' + d.allergens.join(', ').replaceAll('_', ' '));
+    add(text, 'small', '₹' + d.price + ', ' + d.eta + ' min', 'price');
+    add(b, 'span', 'Add', 'addTo');
+    b.onclick = () => setDown(d.id, li);
+  });
+  add(li, 'p', '', 'note').setAttribute('role', 'status');
+  hit.onclick = () => {
+    const open = !li.classList.contains('open');
+    for (const el of document.querySelectorAll('.row.open')) toggle(el, false);
+    toggle(li, open);
+  };
+}
+function toggle(li, open) {
+  li.classList.toggle('open', open);
+  li.querySelector('.hit').setAttribute('aria-expanded', open);
+  li.querySelector('.note').textContent = '';
+  if (!open) li.querySelector('.strip').scrollLeft = 0;
+  for (const b of li.querySelectorAll('.tile')) {
+    b.tabIndex = open ? 0 : -1;
+    if (open && b.dataset.name) {
+      bowl(b.querySelector('.photo'), b.dataset.name);
+      delete b.dataset.name;
+    }
+  }
+}
+// Adding from Browse keeps the user on the menu; "Review order" starts the preview.
+async function setDown(dish_id, li) {
+  if (busy) return;
+  busy = true;
+  const note = li.querySelector('.note');
+  try {
+    const cart = await (await request('add_to_cart', {dish_id})).json();
+    clearApproval();
+    showFocus(null);
+    render(cart);
+    note.textContent = '';
+  } catch (e) {
+    note.textContent = plainError(e.message);
+  } finally {
+    busy = false;
+    $('#preview').disabled = !lastCart?.items.length;
   }
 }
 async function picks() {
