@@ -274,4 +274,5 @@ h1{font-size:clamp(38px,11.4vw,58px);margin-top:16px}
 #plates{flex-basis:230px}
 #shade{position:fixed;inset:0;z-index:4;background:#34112e80}
 }
+@media(max-width:380px){header{gap:10px;padding:0 12px}header nav{gap:10px}.brand{font-size:23px}#demo,#profile{padding-inline:9px}}
 @media(prefers-reduced-motion:reduce){*,*:before{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
