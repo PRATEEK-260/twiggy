@@ -72,6 +72,9 @@ h2{font-weight:750;letter-spacing:-.02em}
 .addTo{align-self:end;border:2px solid var(--ink);border-radius:12px;min-height:44px;display:grid;place-items:center;padding:2px 16px 0;font-weight:700;transition:background .2s,color .2s}
 .card:hover .addTo{background:var(--ink);color:#fff}
 
+.flight{position:fixed;z-index:9;pointer-events:none}
+.flight img{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 22px 14px #34112e4d)}
+
 /* Browse: rows that open into a menu */
 #shelf h1{font-size:clamp(38px,3.8vw,60px);margin-top:clamp(8px,2.5vh,28px)}
 #shelfNote{color:var(--mute);font-weight:500;font-size:18px;margin-top:8px}

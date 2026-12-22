@@ -170,6 +170,49 @@ const seats = {
 };
 const rings = [[42, 32, 72], [74, 74, 50]];
 let laid = false;
+// A bowl travels from where it was tapped to its seat, with the same motion as the Browse rows.
+let lifted = null;
+const lift = button => {
+  const img = button?.querySelector('.photo img');
+  lifted = img?.naturalWidth ? {src: img.src, box: img.getBoundingClientRect()} : null;
+};
+function startOf(name, id) {
+  if (lifted?.src.endsWith(photoOf(name))) return lifted.box;
+  // One more of the same splits off its own bowl; an order made by typing starts at the card in view.
+  const twin = [...document.querySelectorAll('#plates img')].find(el => el.dataset.key.startsWith(id + '#') && el.getBoundingClientRect().width);
+  if (twin) return twin.getBoundingClientRect();
+  const view = log.getBoundingClientRect();
+  return [...document.querySelectorAll('#log .photo img')].reverse().filter(el => el.src.endsWith(photoOf(name)))
+      .map(el => el.getBoundingClientRect()).find(b => b.width && b.top >= view.top - 20 && b.bottom <= view.bottom + 20);
+}
+async function fly(img, from, delay) {
+  img.style.opacity = 0;
+  const box = add(document.body, 'div', '', 'flight'), copy = add(box, 'img', '');
+  copy.alt = '';
+  copy.src = img.src;
+  Object.assign(box.style, {left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px'});
+  try {
+    await Promise.all([img.decode(), copy.decode()]);
+    // On a phone the table is closed, so the bowl goes to the yellow strip.
+    const seat = img.getBoundingClientRect(), to = seat.width ? seat : ($('#bag img') || $('#bag')).getBoundingClientRect();
+    const x = to.left + to.width / 2 - from.left - from.width / 2, y = to.top + to.height / 2 - from.top - from.height / 2;
+    const time = {duration: 850, delay, fill: 'both'};
+    // Sideways and downwards run on different curves, which bends the path into an arc.
+    await Promise.all([
+      box.animate({transform: ['none', 'translateX(' + x + 'px)']}, {...time, easing: 'cubic-bezier(.45,.05,.2,1)'}).finished,
+      copy.animate([
+        {transform: 'none'}, {transform: 'translateY(' + (y * .25 - 46) + 'px) scale(' + (1 + to.width / from.width) / 2 + ')', offset: .42},
+        {transform: 'translateY(' + y + 'px) scale(' + to.width / from.width + ')'}
+      ], {...time, easing: 'cubic-bezier(.3,.3,.3,1)'}).finished
+    ]);
+    if (!seat.width) $('#bag img')?.animate({transform: ['scale(1.3)', 'none']}, {duration: 420, easing: 'cubic-bezier(.25,1,.5,1)'});
+  } catch {
+    // The bowl still appears in its seat if the picture fails to load.
+  } finally {
+    img.style.opacity = '';
+    box.remove();
+  }
+}
 function layTable(items = []) {
   const table = $('#plates'), all = items.flatMap(d => Array.from({length: d.quantity}, (_, n) => ({key: d.id + '#' + n, name: d.name})));
   // With many plates, show every dish once before repeating any.
@@ -179,12 +222,15 @@ function layTable(items = []) {
   if (!shown.length)
     for (const [x, y, w] of rings)
       Object.assign(add(table, 'span', '', 'ring').style, {left: x + '%', top: y + '%', width: w + 'cqmin'});
+  const flights = [];
   shown.forEach(({key, name}, i) => {
     let img = [...table.querySelectorAll('img')].find(el => el.dataset.key === key);
     if (!img) {
+      const from = laid && !calm && Element.prototype.animate && startOf(name, key.split('#')[0]);
       img = bowl(table, name);
       img.dataset.key = key;
-      if (laid) {
+      if (from) flights.push([img, from]);
+      else if (laid) {
         img.className = 'new';
         img.style.animationDelay = i * 90 + 'ms';
       }
@@ -194,6 +240,9 @@ function layTable(items = []) {
   });
   if (all.length > shown.length) add(table, 'span', '+' + (all.length - shown.length) + ' more', 'more');
   table.classList.toggle('many', shown.length > 2);
+  lifted = null;
+  // Wait for the rest of the cart to be drawn, so the seats and the phone strip are in place.
+  if (flights.length) queueMicrotask(() => flights.forEach(([img, from], i) => fly(img, from, i * 90)));
 }
 let lastCart, ordered = null;
 let currentTotal = 0;
@@ -478,6 +527,8 @@ if (token) {
   for (const k of Object.keys(p))
     if (form.elements[k]) form.elements[k].value = p[k];
   render(await (await request('view_cart', {})).json());
+  // Dishes already in the cart are simply there; ones added from now on arrive with motion.
+  laid = true;
 }
 function cards(box, dishes, numbered = false) {
   box.replaceChildren();
@@ -500,7 +551,11 @@ function cards(box, dishes, numbered = false) {
     if (item.allergens?.length) add(body, 'small', 'Contains ' + item.allergens.join(', ').replaceAll('_', ' '));
     if (item.price) add(body, 'small', '₹' + item.price + ', ' + item.eta + ' min', 'price');
     add(b, 'span', item.id ? 'Add' : 'Ask', 'addTo');
-    b.onclick = () => item.id ? change(item.id, undefined, 'Add ' + base(item.name)) : ask('add ' + item.name);
+    b.onclick = () => {
+      if (!item.id) return ask('add ' + item.name);
+      lift(b);
+      change(item.id, undefined, 'Add ' + base(item.name));
+    };
   });
 }
 async function change(dish_id, quantity, label = 'Review my updated cart') {
@@ -582,7 +637,10 @@ function row(shop) {
     if (d.allergens?.length) add(text, 'small', 'Contains ' + d.allergens.join(', ').replaceAll('_', ' '));
     add(text, 'small', '₹' + d.price + ', ' + d.eta + ' min', 'price');
     add(b, 'span', 'Add', 'addTo');
-    b.onclick = () => setDown(d.id, li);
+    b.onclick = () => {
+      lift(b);
+      setDown(d.id, li);
+    };
   });
   add(li, 'p', '', 'note').setAttribute('role', 'status');
   hit.onclick = () => {
