@@ -225,4 +225,10 @@ if (process.env.IN_PROCESS !== '1') {
     }
     console.log('Twiggy listening', listener.address().port)
   });
+  // Render's free plan sleeps after 15 minutes without a request from outside, and GitHub's
+  // scheduled ping can run hours late. Render sets this URL; locally there is nothing to ping.
+  const self = process.env.RENDER_EXTERNAL_URL;
+  if (self)
+    setInterval(() => fetch(self + '/health', {signal: AbortSignal.timeout(30000)}).catch(() => {}),
+                Number(process.env.PING_MS) || 600000).unref();
 }
