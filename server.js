@@ -18,7 +18,8 @@ db.exec(
     'CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,password BLOB,state TEXT);CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,uid TEXT,expires INTEGER)');
 // 'login' sessions are the person; 'assistant' ones are Connect keys, which only reach /mcp.
 if (!db.prepare('PRAGMA table_info(sessions)').all().some(c => c.name === 'kind'))
-  db.exec("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'login'");
+  // Older rows cannot be told apart, so everyone signs in once more. The default is the kind with the least access.
+  db.exec("BEGIN; DELETE FROM sessions; ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'assistant'; COMMIT");
 const sql = s => db.prepare(s);
 const digest = t => createHash('sha256').update(t).digest('hex');
 const app = express();
