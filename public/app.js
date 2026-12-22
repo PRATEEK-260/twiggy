@@ -307,7 +307,7 @@ function showFocus(name) {
 }
 const plainError = m => {
   if (/one restaurant per cart/.test(m))
-    return 'One order comes from one restaurant, and your table has food from ' + lastCart.restaurant + '. Take that off first to order here.';
+    return 'Your table has food from ' + lastCart.restaurant + '. Take it off first to order from here.';
   const cap = m.match(/over your requested limit of (₹\d+)/);
   return cap ? 'That goes over the ' + cap[1] + ' limit you gave me, so I left your table as it was.' : m.replace(/^Blocked: /, 'I can’t add that: ').replace(/ \(profile\)$/, ', and your profile rules it out.');
 };
