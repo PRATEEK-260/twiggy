@@ -47,7 +47,7 @@ Each tool has a JSON POST counterpart at `/api/<tool_name>`. POST /api/signup ac
 
 ## Language models for Genie
 
-Genie works without any model: its rule-based path handles every request. When keys are present in `.env` (see `.env.example`), a model first turns the message into one `plan_meal` intent (action, dish, restaurant, quantity, filters); code still does every search, safety check, preview and confirmation. Providers are tried in this order, whichever have keys: an optional `LLM_*` override, Groq, Gemini (OpenAI-compatible endpoint), then OpenRouter. Each provider takes a comma-separated model list (`GROQ_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`). A 429, a timeout (8 s per model, 15 s per turn), an HTTP error or a malformed tool call moves on to the next model; a model that answered 429 is skipped for a minute; after the last model Genie uses the rule-based path. Key values are never logged or returned in errors.
+Genie works without any model: its rule-based path handles every request. When keys are present in `.env` (see `.env.example`), a model first turns the message into one `plan_meal` intent (action, dish, restaurant, quantity, filters); code still does every search, safety check, preview and confirmation. Providers are tried in this order, whichever have keys: an optional `LLM_*` override, Groq, Gemini (OpenAI-compatible endpoint), then OpenRouter. Each provider takes a comma-separated model list (`GROQ_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`). A 429, a timeout, an HTTP error or a malformed tool call moves on to the next model. A model that has not answered after 2.5 s keeps running while the next one starts beside it, the first valid answer wins, and the whole turn is capped at 10 s; a model that answered 429 is skipped for a minute; after the last model Genie uses the rule-based path. Key values are never logged or returned in errors.
 
 OpenRouter defaults to free models only. The order comes from `node --env-file=.env planner-eval.js`, eight labelled prompts per model, run on 21 Dec 2026 (free models change and are rate-limited upstream, so rerun it before relying on these numbers):
 
@@ -58,6 +58,8 @@ OpenRouter defaults to free models only. The order comes from `node --env-file=.
 | z-ai/glm-5.3:free | rate-limited (429) | – |
 | google/gemma-4-31b-it:free | rate-limited (429) | – |
 | ~recursive/flint-latest:free | 2/8, mostly timed out | 18.8 s |
+
+These figures predate the current default order (nemotron-3.5-lightning, nemotron-3.5-super-vl, toolcall-fast). On 22 Dec the earlier one-at-a-time chain on the deployed site got a model answer for 4 of 6 messages in 7 to 16 s; the current chain, run locally with the same six messages, got 6 of 6 in 5 to 7 s. That is a small sample on free, shared models.
 
 The usual misses were "suggest" instead of "add", "something nice" not treated as ambiguous, and an invented cuisine. Genie drops a cuisine the user did not say. The offline evaluations below clear all provider keys, so their numbers never depend on a live model.
 

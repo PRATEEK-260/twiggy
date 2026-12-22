@@ -199,7 +199,7 @@ async function respond(message, auth, port, state, send) {
         proposal = await plan(message, cart, state(u => u.history));
         if (proposal) send({planner: proposal.action, model: proposal.via});
       } catch {
-        send({notice: 'Model unavailable. Using local matching.'});
+        send({notice: 'The AI model is busy, so I used built-in matching for this one.'});
       }
     }
     state(u => {u.history = [...(u.history || []), message].slice(-4)});

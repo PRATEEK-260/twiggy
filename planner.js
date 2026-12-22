@@ -16,12 +16,13 @@ Use dish for the desired menu name or ingredient, target for an existing cart li
 // Provider chain over OpenAI-compatible Chat Completions APIs. Order: an explicit
 // LLM_ENDPOINT/LLM_MODEL/LLM_API_KEY override, then Groq, Gemini and OpenRouter (whichever
 // keys exist), then the caller's rule-based path. A 429, timeout, HTTP error or bad tool
-// call moves on to the next model. Key values are never logged or returned.
+// call moves on to the next model; a model that is merely slow keeps running while the next
+// one starts, and the first valid answer wins. Key values are never logged or returned.
 const defaults = {
   groq: 'llama-3.3-70b-versatile,openai/gpt-oss-20b',
   gemini: 'gemini-3.8-flash,gemini-3.5-flash-lite',
   // Free models only (the OpenRouter balance is tiny); order from planner-eval.js.
-  openrouter: 'scaledown/toolcall-fast:free,nvidia/nemotron-3.5-super-vl:free,z-ai/glm-5.3:free'
+  openrouter: 'nvidia/nemotron-3.5-lightning:free,nvidia/nemotron-3.5-super-vl:free,scaledown/toolcall-fast:free'
 };
 const list = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
 export function providers(env = process.env) {
@@ -61,16 +62,17 @@ export function providers(env = process.env) {
 }
 // Models that answered 429 are skipped for a minute instead of costing latency every turn.
 const cooling = new Map();
-const PER_CALL_MS = Number(process.env.LLM_TIMEOUT_MS) || 8000;
-const TOTAL_MS = Number(process.env.LLM_TOTAL_MS) || 15000;
+const PER_CALL_MS = Number(process.env.LLM_TIMEOUT_MS) || 10000;
+const TOTAL_MS = Number(process.env.LLM_TOTAL_MS) || 10000;
+const HEDGE_MS = Number(process.env.LLM_HEDGE_MS) || 2500;
 
-async function ask(p, model, context, request, ms) {
+async function ask(p, model, context, request, signal) {
   const endpoint = new URL(p.endpoint);
   if (endpoint.protocol !== 'https:') throw Error('HTTPS required');
   const response = await request(endpoint, {
     method: 'POST',
     redirect: 'error',
-    signal: AbortSignal.timeout(ms),
+    signal,
     headers: {
       Authorization: 'Bearer ' + p.key,
       'Content-Type': 'application/json',
@@ -114,21 +116,38 @@ export async function plan(message, cart, history = [], request = fetch, env = p
     cart: cart.items.map(({name, quantity}) => ({name, quantity})),
     message
   };
-  const deadline = Date.now() + TOTAL_MS;
-  let last = Error('Provider unavailable');
-  for (const p of chain)
-    for (const model of p.models) {
-      if ((cooling.get(p.name + '|' + model) || 0) > Date.now()) continue;
-      const left = deadline - Date.now();
-      if (left < 1000) throw last;
-      try {
-        const result = await ask(p, model, context, request, Math.min(PER_CALL_MS, left));
-        Object.defineProperty(result, 'via', {value: p.name + ':' + model});
-        return result;
-      } catch (e) {
-        // Keep only our own short messages; never echo provider bodies or headers.
-        last = Error(e.name === 'TimeoutError' ? 'Timed out' : String(e.message).slice(0, 60));
-      }
-    }
-  throw last;
+  const queue = chain.flatMap(p => p.models.map(model => ({p, model})))
+                    .filter(({p, model}) => (cooling.get(p.name + '|' + model) || 0) <= Date.now());
+  const done = new AbortController();
+  const total = AbortSignal.timeout(TOTAL_MS);
+  let last = Error('Provider unavailable'), timer;
+  try {
+    return await new Promise((resolve, reject) => {
+      let running = 0;
+      const next = () => {
+        clearTimeout(timer);
+        const item = total.aborted || done.signal.aborted ? null : queue.shift();
+        if (!item) {
+          if (!running) reject(last);
+          return;
+        }
+        running++;
+        if (queue.length) timer = setTimeout(next, HEDGE_MS);
+        const {p, model} = item;
+        const signal = AbortSignal.any([done.signal, total, AbortSignal.timeout(PER_CALL_MS)]);
+        ask(p, model, context, request, signal)
+            .then(result => resolve(Object.defineProperty(result, 'via', {value: p.name + ':' + model})),
+                  e => {
+                    running--;
+                    // Keep only our own short messages; never echo provider bodies or headers.
+                    last = Error(e.name === 'TimeoutError' ? 'Timed out' : String(e.message).slice(0, 60));
+                    next();
+                  });
+      };
+      next();
+    });
+  } finally {
+    clearTimeout(timer);
+    done.abort();
+  }
 }
