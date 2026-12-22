@@ -151,7 +151,7 @@ app.put('/api/profile', (req, res) => res.json(state(req.uid, u => {
   u.group = null;
   u.history = [];
   u.suggestion = u.alternative = u.pending = u.preview = u.asked = u.kind = null;
-  u.avoid = [];
+  u.avoid = u.talk = [];
   u.seen = [];
   u.filters = {};
   return u.profile = profile.parse(req.body);

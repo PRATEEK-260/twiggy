@@ -63,6 +63,12 @@ These figures predate the current default order (nemotron-3.5-lightning, nemotro
 
 The usual misses were "suggest" instead of "add", "something nice" not treated as ambiguous, and an invented cuisine. Genie drops a cuisine the user did not say. The offline evaluations below clear all provider keys, so their numbers never depend on a live model.
 
+### How Genie follows a conversation
+
+Messages whose every word the rules know ("3", "add it", "something cheaper", "masala dosa under 300") are handled at once without a model. Anything else is translated by the model into general actions (`pick`, `refine`, `add`, `suggest`, `quantity`, `remove`, `swap`, `about`, `preview`, up to three per message). It sees the numbered dishes on screen, the recent turns, the current limits and the cart, but never the delivery address. Code carries the actions out through the same checks as typed messages: limits the user states are applied first even if the model omits them, and there is no approve action, so model output cannot place an order. `actions.test.js` checks this with a deliberately misbehaving mock model.
+
+`node --env-file=.env chats-eval.js jobs=2` runs 24 messy follow-ups in English and Hinglish against live models, judged from the cart and the dishes shown. On 22 Dec 2026 with free models: 20/24 passed, 17/17 when a model answered, 7 were busy or timed out (3 of those passed on the rules), median 5.8 s. Two earlier runs exposed four mistakes that were fixed, so these cases are no longer unseen and the score is likely optimistic.
+
 ## Data and evaluation
 
 The default catalogue uses the supplied JSON files in `data/`. It loads 120 restaurants in six cities and 3,000 dishes on startup. IDs such as R001 and D0001 remain unchanged. The server uses is_open for availability, withholds restaurant descriptions from every tool and only reports `description_flagged: true` when one tries to instruct the assistant, adds allergens a dish name makes obvious (the supplied Fish Fry lists none, so it gets fish), maps egg to eggetarian and uses jain_friendly for Jain eligibility. SQLite stores accounts, carts and orders. On first access after the switch, the app archives any old synthetic cart as legacyCart and clears pending approvals, suggestions, chat constraints and invites. Accounts and order history remain intact.
