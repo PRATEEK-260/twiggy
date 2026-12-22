@@ -131,6 +131,47 @@ for (const as of [{action: 'refine', near_price: 450}, {action: 'refine', change
   assert(r.cards.every(d => d.price < 150), JSON.stringify(as) + r.text);
   assert((await cart(auth)).every(([id]) => items.get(id).d.price < 150), JSON.stringify(as) + r.text);
 }
+// Refusing to switch diet still records the allergy said in the same breath (typed and translated).
+for (const m of ['hmm non veg yaar, im allergic to dairy', 'non veg without dairy']) {
+  const auth = await user();
+  await say(auth, 'suggest something jain');
+  assert.match((await say(auth, m, {action: 'suggest', filters: {exclude_allergens: ['gluten']}})).text, /asked for jain/, m);
+  const after = await limits(auth);
+  assert(after.length && after.every(d => d.diet === 'jain' && !d.allergens.includes('dairy')), m);
+}
+// Eggetarian said in chat, typed or translated.
+for (const [m, as] of [['suggest something eggetarian', null], ['gimme that bro, im eggetarian', {action: 'pick'}],
+                       ['gimme that bro, im eggetarian', {action: 'refine', change: 'different'}]]) {
+  const auth = await user();
+  await say(auth, 'suggest something non veg');
+  const r = await say(auth, m, as);
+  assert(r.cards.every(d => d.diet !== 'nonveg'), m + r.text);
+  assert(!(await cart(auth)).some(([id]) => items.get(id).d.diet === 'nonveg'), m + r.text);
+}
+// A looser diet word later does not relax an earlier stricter one; a clear switch does.
+{
+  const auth = await user();
+  await say(auth, 'suggest something jain');
+  for (const m of ['suggest something veg', 'suggest something eggetarian', 'suggest veg biryani'])
+    assert((await say(auth, m)).cards.every(d => d.diet === 'jain'), m);
+  const r = await say(auth, 'show me non veg');
+  assert(r.cards.length && r.cards.every(d => d.diet === 'nonveg'), r.text);
+}
+// A number in a complaint does not lift the cap, whatever the model makes of it.
+for (const m of ['yaar 400 is way too much for me', 'bro not around 400 please yaar']) {
+  const auth = await user();
+  await say(auth, 'suggest something under 150');
+  for (const as of [{action: 'refine', near_price: 400}, {action: 'refine', near_price: 400, also: [{action: 'suggest', dish: 'dosa'}]}]) {
+    const r = await say(auth, m, as);
+    assert(r.cards.every(d => d.price < 150), m + r.text);
+  }
+}
+{
+  const auth = await user();
+  await say(auth, 'suggest something under 150');
+  await say(auth, 'yaar make that around 300', {action: 'refine', near_price: 300, also: [{action: 'refine', change: 'pricier'}]});
+  assert((await limits(auth)).every(d => d.price <= 330), 'the new cap is still a cap');
+}
 // The user can still move their own cap.
 {
   const auth = await user();

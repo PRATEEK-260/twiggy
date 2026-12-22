@@ -102,6 +102,7 @@ function saidDiet(m, wantsMeat, noMeat) {
       /\b(no|without|avoid|free|nahi|bina|skip)\b/.test(m);
   if (/jain/.test(m) || noRoots) return {diet: 'jain', noRoots};
   if (noMeat || /\b(veg(etarian)?|vegan)\b/.test(m) && !wantsMeat) return {diet: 'veg', noRoots};
+  if (/\begg?[aei]?tarian\b/.test(m) && !wantsMeat) return {diet: 'eggetarian', noRoots};
   return {noRoots};
 }
 const strictness = ['nonveg', 'eggetarian', 'veg', 'jain'];
@@ -252,7 +253,13 @@ async function respond(message, auth, port, state, send, given = null, translate
       const limits = stated(m, wantsMeat, noMeat);
       const steps = [plan, ...(plan.also || [])];
       const strict = ['veg', 'jain', 'eggetarian'].includes(filters.diet);
-      if (wantsMeat && strict && !switches(m)) return keptDiet(filters.diet);
+      if (wantsMeat && strict && !switches(m)) {
+        const heard = steps.flatMap(s => s.filters?.exclude_allergens || []);
+        state(u => {
+          u.filters = hold({...(u.filters || {})}, {...limits, exclude_allergens: [...limits.exclude_allergens, ...heard]});
+        });
+        return keptDiet(filters.diet);
+      }
       // The floor every step must respect: earlier limits, this message, and anything stricter
       // the model heard. A price or time the user states now replaces the earlier one.
       const own = {
@@ -260,18 +267,20 @@ async function respond(message, auth, port, state, send, given = null, translate
         exclude_allergens: [...limits.exclude_allergens, ...steps.flatMap(s => s.filters?.exclude_allergens || [])],
         max_price: limits.max_price, max_eta: limits.max_eta
       };
-      const moved = steps.some(s => s.near_price && new RegExp('\\b' + s.near_price + '\\b').test(m));
+      // Only the user's own "around 300" moves an earlier price limit, and it becomes the new one.
+      const around = !/\b(not|no|dont|too much|too costly|too expensive|over|above)\b/.test(m) &&
+          m.match(/\b(?:around|about|near(?:er)?|close to|closer to|roughly)\s*(?:to\s*)?(?:rs\.?|₹)?\s*(\d{2,5})\b/);
+      if (around && own.max_price == null) own.max_price = Math.ceil(Number(around[1]) * 1.1);
       const floor = hold({
         diet: wantsMeat ? undefined : filters.diet,
         exclude_allergens: filters.exclude_allergens,
-        max_price: own.max_price ?? (moved ? undefined : filters.max_price),
+        max_price: own.max_price ?? filters.max_price,
         max_eta: own.max_eta ?? filters.max_eta
       }, own);
       const apply = to => state(u => {
         const f = {...(u.filters || {})};
         if (wantsMeat) delete f.diet;
         for (const k of ['max_price', 'max_eta']) if (own[k] != null) delete f[k];
-        if (moved) delete f.max_price;
         u.filters = hold(f, to);
       });
       const run = (text, given = {}) => {
@@ -674,7 +683,10 @@ async function respond(message, auth, port, state, send, given = null, translate
       return 'Your profile excludes meat. Which safe alternative would you like?';
     // Set from the user's words only, and only for this request and its follow-ups.
     delete f.nonveg_only;
-    if (wantsMeat && ['veg', 'jain', 'eggetarian'].includes(filters.diet) && !switches(m)) return keptDiet(filters.diet);
+    if (wantsMeat && ['veg', 'jain', 'eggetarian'].includes(filters.diet) && !switches(m)) {
+      state(u => {u.filters = hold({...(u.filters || {})}, stated(m, wantsMeat, noMeat))});
+      return keptDiet(filters.diet);
+    }
     if (wantsMeat) {
       f.nonveg_only = true;
       delete f.veg;
@@ -694,8 +706,8 @@ async function respond(message, auth, port, state, send, given = null, translate
     // Onion and garlic (and other root vegetables) are exactly what Jain food leaves out, and
     // the catalogue marks Jain-friendly dishes, so "no onion garlic" means a Jain-friendly dish.
     const asks = saidDiet(m, wantsMeat, noMeat), noRoots = asks.noRoots;
-    // Refusing meat, or the model's own guess, never relaxes a stricter diet set earlier.
-    if (asks.diet) f.diet = noMeat ? stricter(asks.diet, filters.diet) : asks.diet;
+    // Nothing here relaxes a stricter diet set earlier; only a clear "show me non-veg" does.
+    if (asks.diet) f.diet = stricter(asks.diet, filters.diet);
     else if (filters.diet && !wantsMeat) f.diet = stricter(filters.diet, extra.diet);
     if (/less spicy|mild|not spicy|kam teekha/.test(m)) {
       delete f.min_spice;
