@@ -1,6 +1,7 @@
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
+import {agentModels, runAgent} from './agent.js';
 import {catalog, contest, items} from './catalog.js';
 import {nonVeg, norm, safe, why} from './commerce.js';
 import {choose, current, describe, remember, resolve} from './context.js';
@@ -141,6 +142,13 @@ const refineText = {
   cheaper: 'something cheaper', pricier: 'something more expensive', spicier: 'something spicier', milder: 'something less spicy',
   faster: 'something faster', elsewhere: 'from another restaurant', different: 'something else'
 };
+// "biryani for two", "do logon ke liye": how many people the food is for, not a price or time.
+const counts = {two: 2, three: 3, four: 4, five: 5, six: 6, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5};
+export function partyOf(m) {
+  const x = m.match(/\bfor (two|three|four|five|six|[2-9]|1\d)\b(?! ?(?:rs|rupees|bucks|inr|min|minutes|mins|hours?|hundred|pm|am|days?)\b)/) ||
+      m.match(/\b(do|teen|chaa?r|paanch|[2-9]|1\d) (?:logo?n?|people|persons|friends) (?:ke liye|k liye|ka|hain|hai)\b/);
+  return x ? counts[x[1]] || Number(x[1]) : null;
+}
 const plain = t => norm(t || '').replace(/[^a-z0-9 ]+/g, ' ').trim();
 // False when a dish name has a word the user asked to leave out.
 const allowed = (d, avoid) => !(avoid || []).some(w => tokens(d.name).includes(w));
@@ -247,6 +255,80 @@ async function respond(message, auth, port, state, send, given = null, translate
             /\bnon[- ]?veg\w*(?:\s+\S+){0,3}?\s+(?:nahi|nahin|mat|na|not)\b/.test(c));
     // Inside a translated action the floor speaks for the user; a dish text cannot ask for meat.
     let wantsMeat = !noMeat && /\bnon[- ]?veg/.test(m) && !['veg', 'jain', 'eggetarian'].includes(given?.floor?.diet);
+    // The model works through the commerce tools; code holds the limits and writes the preview.
+    async function agentTurn(cart, ctx) {
+      const said = stated(m, wantsMeat, noMeat);
+      const strict = ['veg', 'jain', 'eggetarian'].includes(filters.diet);
+      if (wantsMeat && strict && !switches(m)) {
+        state(u => {u.filters = hold({...(u.filters || {})}, said)});
+        return keptDiet(filters.diet);
+      }
+      const around = !/\b(not|no|dont|too much|too costly|too expensive|over|above)\b/.test(m) &&
+          m.match(/\b(?:around|about|near(?:er)?|close to|closer to|roughly)\s*(?:to\s*)?(?:rs\.?|₹)?\s*(\d{2,5})\b/);
+      if (around && said.max_price == null) said.max_price = Math.ceil(Number(around[1]) * 1.1);
+      const open = /\b(?:any (?:price|budget)|no (?:price |budget )?limit|(?:price|budget|money) (?:doesnt|does not|no) (?:matter|bar|issue)|forget (?:the |my )?(?:price|budget)|paise ki tension)\b/.test(m);
+      let floor = hold({
+        diet: wantsMeat ? undefined : filters.diet,
+        exclude_allergens: filters.exclude_allergens,
+        max_price: said.max_price ?? (open ? undefined : filters.max_price),
+        max_eta: said.max_eta ?? filters.max_eta
+      }, said);
+      const store = () => state(u => {u.filters = Object.fromEntries(Object.entries(floor).filter(([, v]) => v != null))});
+      store();
+      const etas = ctx?.etas || [];
+      const screen = (ctx?.ids || []).filter(id => items.has(id)).map((id, i) => {
+        const {d, r} = items.get(id);
+        return {n: i + 1, id, name: d.name, restaurant: r.name, price: d.price, eta: etas[i], spice: d.spice, diet: d.diet, listed_allergens: d.allergens};
+      });
+      const talk = state(u => u.talk || []).slice(-5);
+      let result;
+      try {
+        result = await runAgent({
+          message, talk, screen, focus: ctx?.focus == null ? undefined : ctx.focus + 1, cart, call, send,
+          limits: {profile_diet: profile.diet, profile_allergens: profile.allergens, usual_budget: profile.budget, ...floor},
+          limit: args => {
+            const a = hold({...args}, floor);
+            if (wantsMeat && !args.query) a.nonveg_only = true;
+            return a;
+          },
+          // Dishes already on screen were found before this message: check them again.
+          fits: d => !why(d, {diet: floor.diet, allergens: floor.exclude_allergens || []}) &&
+              d.price <= (floor.max_price ?? Infinity) && !(d.eta > (floor.max_eta ?? Infinity)),
+          // The model may hear a stricter limit than the rules did; it can never loosen one.
+          heard: args => {
+            floor = hold(floor, {
+              diet: wantsMeat ? undefined : args.veg ? stricter('veg', args.diet) : args.diet === 'nonveg' ? undefined : args.diet,
+              exclude_allergens: args.exclude_allergens
+            });
+            store();
+          }
+        });
+      } catch {
+        result = null;
+      }
+      if (!result) return null;
+      state(u => {u.history = [...(u.history || []), message].slice(-4)});
+      // Emptying the cart clears saved limits; what the user said still holds.
+      store();
+      if (result.changed) state(u => {u.party = null});
+      send({planner: 'agent', model: result.via, calls: result.calls, tokens: result.tokens});
+      const cards = (result.shown || []).map(id => cardOf(result.found.get(id)));
+      if (cards.length) {
+        const at = result.shown.indexOf(result.recommended);
+        state(u => {u.suggestion = remember(cards, at < 0 ? null : at)});
+        send({suggestions: cards, focus: at < 0 ? null : cards[at].name});
+      }
+      if ((result.changed || result.preview) && result.cart.items.length) {
+        // Code writes the preview; a short remark from the model may come before it.
+        const remark = /[₹\d?]|\b(yes|haan|confirm|preview|order|place)\b/i.test(result.text) || result.text.length > 160 ? '' : result.text + '\n';
+        return (remark === '\n' ? '' : remark) + await preview();
+      }
+      if (result.text) return result.text;
+      if (cards.length)
+        return (result.missing ? result.missing + ' Closest options:\n' : '') + cards.map((d, i) => (i + 1) + '. ' + d.name + ' — ' + d.restaurant + ' · ₹' + d.price + ' · ' + d.eta + ' min').join('\n') +
+            (cards.length > 1 ? '\nWhich one would you like?' : '\nSay “add it” to preview.');
+      return result.changed ? 'Done. Your cart is empty.' : null;
+    }
     // Carry out translated actions one by one through the same code as typed messages. Text
     // built here never contains a yes, so no model output can approve an order.
     async function carryOut(plan) {
@@ -331,6 +413,7 @@ async function respond(message, auth, port, state, send, given = null, translate
     }
     const cart = await call('view_cart');
     send({cart});
+    if (!given && partyOf(m)) state(u => {u.party = {n: partyOf(m), expires: Date.now() + 1800000}});
     if (/^(preview|checkout|view cart|show cart|place order)$/.test(m))
       return cart.items.length ? await preview() : 'Your cart is empty. What would you like?';
     const ctx = state(current);
@@ -342,6 +425,11 @@ async function respond(message, auth, port, state, send, given = null, translate
     const ref = next ? {index: (ctx.focus ?? -1) + 1, info: true} : pick || (given ? null : resolve(m, ctx));
     if (next && ref.index >= ctx.ids.length)
       return 'Those are all the current suggestions. What else would you like to try?';
+    // "Biryani for two", then "the first one": still two plates.
+    const party = state(u => u.party);
+    if (ref && !given && !ref.info && !ref.more && ref.quantity === 1 && party?.expires > Date.now() &&
+        !/\b(?:just|only|single|ek)\b|\b(?:one|1) (?:of|plate|portion)\b|^add (?:one|1)\b/.test(m)) ref.quantity = party.n;
+    if (ref && !ref.info) state(u => {u.party = null});
     if (ref) {
       const id = ctx?.ids[ref.index] ||
           (!ctx && ref.more && cart.items.length === 1 ? cart.items[0].id : null);
@@ -378,6 +466,11 @@ async function respond(message, auth, port, state, send, given = null, translate
       await call('add_to_cart', {dish_id: id, quantity: ref.quantity, ...(moving ? {replace_dish_id: moving.id} : {})});
       return (moving ? 'One restaurant per order, so this is instead of ' + moving.name.replace(/ \(.*\)$/, '') + '. ' : '') +
           await preview();
+    }
+    if (!given && !translate && agentModels().length && !/usual|repeat/.test(m) &&
+        (process.env.GENIE_AGENT !== 'unclear' || !clear(m, profile.city))) {
+      const answer = await agentTurn(cart, ctx);
+      if (answer) return answer;
     }
     let proposal = given?.proposal, unsure = false;
     if (!given && !/usual|repeat/.test(m) && (translate || !clear(m, profile.city))) {

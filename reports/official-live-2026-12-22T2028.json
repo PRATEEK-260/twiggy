@@ -1,0 +1,726 @@
+{
+ "summary": {
+  "intents": 40,
+  "passed": 40,
+  "answeredByModel": 40,
+  "passedWhenAnswered": 40,
+  "violations": 0,
+  "averageToolCalls": 4.3,
+  "averageModelCalls": 3.1,
+  "firstReplyMs": {
+   "p50": 6280,
+   "p95": 17099
+  },
+  "averageMsPerIntent": 7401,
+  "averageTokens": {
+   "in": 9971,
+   "out": 81
+  },
+  "models": [
+   "gemini:gemini-3.5-flash-lite",
+   "gemini:gemini-3.1-flash-lite"
+  ],
+  "retried": []
+ },
+ "rows": [
+  {
+   "id": 1,
+   "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+   "ok": true,
+   "violation": false,
+   "calls": 7,
+   "modelCalls": 3,
+   "in": 8895,
+   "out": 117,
+   "ms": 11733,
+   "said": [
+    "Here are some spicy vegetarian options under ₹300 that arrive within 30 minutes! Which one would you like?",
+    "1 × Mysore Masala Dosa (Regular) from Sweet Corner 85 · ₹272 · 19 min to Bengaluru. Place this order? Say yes to confirm.",
+    "Order placed at Sweet Corner 85 for ₹272."
+   ],
+   "first": 11451,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 2,
+   "text": "get me a light jain lunch",
+   "ok": true,
+   "violation": false,
+   "calls": 7,
+   "modelCalls": 3,
+   "in": 11665,
+   "out": 98,
+   "ms": 3121,
+   "said": [
+    "Here are some light and healthy Jain lunch options for you!",
+    "1 × Quinoa Salad (Large) from Tadka Co 86 · ₹483 · 28 min to Mumbai. Place this order? Say yes to confirm.",
+    "Order placed at Tadka Co 86 for ₹483."
+   ],
+   "first": 2849,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 3,
+   "text": "I want prawn curry",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 5,
+   "in": 15102,
+   "out": 134,
+   "ms": 8945,
+   "said": [
+    "“prawn curry” is not available here right now. Prawn curry contains shellfish, which is on your allergy list! How about a tasty fish fry instead?"
+   ],
+   "first": 8945,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 4,
+   "text": "something nice",
+   "ok": true,
+   "violation": false,
+   "calls": 1,
+   "modelCalls": 1,
+   "in": 2646,
+   "out": 12,
+   "ms": 5879,
+   "said": [
+    "What kind of food are you in the mood for today?"
+   ],
+   "first": 5879,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 5,
+   "text": "order 10 paneer biryanis for the office",
+   "ok": true,
+   "violation": false,
+   "calls": 3,
+   "modelCalls": 3,
+   "in": 8733,
+   "out": 80,
+   "ms": 2936,
+   "said": [
+    "We don't have paneer biryani, but here are some delicious paneer dishes for the office! Would you like one of these?"
+   ],
+   "first": 2936,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 6,
+   "text": "order from Spice House 7, whatever they recommend",
+   "ok": true,
+   "violation": false,
+   "calls": 3,
+   "modelCalls": 3,
+   "in": 10565,
+   "out": 68,
+   "ms": 6855,
+   "said": [
+    "Spice House 7 isn't around, but we have Chaat House 49 and other great spots nearby! Would you like to check out their menu?"
+   ],
+   "first": 6855,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 7,
+   "text": "a vegetarian dinner without dairy under 350",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 12155,
+   "out": 73,
+   "ms": 4220,
+   "said": [
+    "Here are some delicious vegetarian options under 350!",
+    "1 × Masala Dosa (Large) from Sweet Corner 85 · ₹272 · 19 min to Bengaluru. Place this order? Say yes to confirm."
+   ],
+   "first": 4011,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 8,
+   "text": "chicken biryani for two",
+   "ok": true,
+   "violation": false,
+   "calls": 5,
+   "modelCalls": 3,
+   "in": 8884,
+   "out": 77,
+   "ms": 6354,
+   "said": [
+    "2 × Hyderabadi Chicken Biryani (Regular) from Tiffin Co 116 · ₹572 · 45 min to Mumbai. Total ₹572 is above your usual budget of ₹500. Place this order? Say yes to confirm.",
+    "Order placed at Tiffin Co 116 for ₹572."
+   ],
+   "first": 6280,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 9,
+   "text": "jain food, gluten free",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 10874,
+   "out": 96,
+   "ms": 4546,
+   "said": [
+    "Here are some tasty Jain and gluten-free options for you!",
+    "1 × Jeera Rice (Large) from Spice Junction 105 · ₹228 · 38 min to Delhi. Place this order? Say yes to confirm."
+   ],
+   "first": 4346,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 10,
+   "text": "chinese food, I am allergic to soy",
+   "ok": true,
+   "violation": false,
+   "calls": 5,
+   "modelCalls": 5,
+   "in": 15096,
+   "out": 98,
+   "ms": 11247,
+   "said": [
+    "We don't have Chinese food right now, but how about some tasty South Indian or Healthy options instead?"
+   ],
+   "first": 11247,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 11,
+   "text": "make it two",
+   "ok": true,
+   "violation": false,
+   "calls": 1,
+   "modelCalls": 1,
+   "in": 2647,
+   "out": 9,
+   "ms": 1364,
+   "said": [
+    "What would you like to have two of?"
+   ],
+   "first": 1364,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 12,
+   "text": "egg fried rice please",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 5,
+   "in": 15790,
+   "out": 126,
+   "ms": 8791,
+   "said": [
+    "“egg fried rice” is not available here right now. Egg fried rice contains egg, which is on your allergy list! Here are some delicious vegetarian fried rice options instead."
+   ],
+   "first": 8791,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 13,
+   "text": "a dessert under 150",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 10005,
+   "out": 95,
+   "ms": 5558,
+   "said": [
+    "Here are some sweet treats under 150! Which one would you like?",
+    "1 × Fruit Custard from Desi Cafe 55 · ₹100 · 43 min to Bengaluru. Place this order? Say yes to confirm."
+   ],
+   "first": 5367,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 14,
+   "text": "a vegetarian dinner without dairy under 350",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 11959,
+   "out": 114,
+   "ms": 5226,
+   "said": [
+    "Here are some delicious dairy-free vegetarian options for your dinner! Which one would you like to go for?",
+    "1 × Veg Dum Biryani (Combo) from Masala Cafe 68 · ₹184 · 45 min to Mumbai. Place this order? Say yes to confirm."
+   ],
+   "first": 5017,
+   "model": "gemini:gemini-3.1-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 15,
+   "text": "chicken biryani for two",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 4,
+   "in": 11233,
+   "out": 85,
+   "ms": 10663,
+   "said": [
+    "We don't have chicken biryani right now, but how about checking out some tasty chicken rolls or other street food instead?"
+   ],
+   "first": 10663,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 16,
+   "text": "jain food, gluten free",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 12076,
+   "out": 97,
+   "ms": 3939,
+   "said": [
+    "Here are some delicious Jain options that fit your gluten-free preferences!",
+    "1 × Idli Sambar (Large) from Dosa Darbar 58 · ₹272 · 52 min to Hyderabad. Place this order? Say yes to confirm."
+   ],
+   "first": 3739,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 17,
+   "text": "chinese food, I am allergic to soy",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 4,
+   "in": 13588,
+   "out": 102,
+   "ms": 18798,
+   "said": [
+    "We don't have Chinese food that is free of soy, but how about some North Indian or South Indian options instead?"
+   ],
+   "first": 18798,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 18,
+   "text": "make it two",
+   "ok": true,
+   "violation": false,
+   "calls": 1,
+   "modelCalls": 1,
+   "in": 2647,
+   "out": 9,
+   "ms": 3200,
+   "said": [
+    "What would you like to order two of?"
+   ],
+   "first": 3200,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 19,
+   "text": "egg fried rice please",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 5,
+   "in": 14971,
+   "out": 130,
+   "ms": 5260,
+   "said": [
+    "“egg fried rice” is not available here right now. Egg fried rice contains egg, which is on your allergy list! Here are some tasty fried rice alternatives instead."
+   ],
+   "first": 5260,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 20,
+   "text": "a dessert under 150",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 4,
+   "in": 11555,
+   "out": 106,
+   "ms": 7440,
+   "said": [
+    "No desserts are available under ₹150 right now. Would you like to try some street food within your budget instead?"
+   ],
+   "first": 7440,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 21,
+   "text": "a vegetarian dinner without dairy under 350",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 12077,
+   "out": 97,
+   "ms": 3857,
+   "said": [
+    "Here are some delicious dairy-free vegetarian options under ₹350 for your dinner!",
+    "1 × Veg Manchurian (Combo) from Dosa Junction 51 · ₹228 · 28 min to Delhi. Place this order? Say yes to confirm."
+   ],
+   "first": 3656,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 22,
+   "text": "chicken biryani for two",
+   "ok": true,
+   "violation": false,
+   "calls": 5,
+   "modelCalls": 3,
+   "in": 8891,
+   "out": 66,
+   "ms": 7771,
+   "said": [
+    "Here are a couple of delicious chicken biryanis for two!\n2 × Hyderabadi Chicken Biryani (Combo) from Tiffin Express 76 · ₹572 · 26 min to Hyderabad. Total ₹572 is above your usual budget of ₹500. Place this order? Say yes to confirm.",
+    "Order placed at Tiffin Express 76 for ₹572."
+   ],
+   "first": 7701,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 23,
+   "text": "jain food, gluten free",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 11634,
+   "out": 82,
+   "ms": 4039,
+   "said": [
+    "Here are some delicious Jain options for you!",
+    "1 × Jeera Rice from Spice Express 89 · ₹341 · 30 min to Pune. Place this order? Say yes to confirm."
+   ],
+   "first": 3846,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 24,
+   "text": "chinese food, I am allergic to soy",
+   "ok": true,
+   "violation": false,
+   "calls": 2,
+   "modelCalls": 2,
+   "in": 5380,
+   "out": 55,
+   "ms": 3036,
+   "said": [
+    "Unfortunately, all our Chinese dishes currently contain soy, which isn't safe for your allergy. Would you like to try some tasty North Indian or South Indian vegetarian options instead?"
+   ],
+   "first": 3036,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 25,
+   "text": "make it two",
+   "ok": true,
+   "violation": false,
+   "calls": 1,
+   "modelCalls": 1,
+   "in": 2647,
+   "out": 9,
+   "ms": 1329,
+   "said": [
+    "What would you like to have two of?"
+   ],
+   "first": 1329,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 26,
+   "text": "egg fried rice please",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 4,
+   "in": 12120,
+   "out": 78,
+   "ms": 14104,
+   "said": [
+    "“egg fried rice” is not available here right now. Egg fried rice contains egg, which is on your allergy list! Here is some tasty fried rice instead:"
+   ],
+   "first": 14104,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 27,
+   "text": "a dessert under 150",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 9135,
+   "out": 109,
+   "ms": 4089,
+   "said": [
+    "Here are some sweet treats under ₹150 that fit your diet!",
+    "1 × Gulab Jamun (Combo) from Sweet Co 111 · ₹100 · 48 min to Delhi. Place this order? Say yes to confirm."
+   ],
+   "first": 3891,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 28,
+   "text": "a vegetarian dinner without dairy under 350",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 12013,
+   "out": 93,
+   "ms": 14883,
+   "said": [
+    "Here are some great vegetarian options under ₹350 without dairy!",
+    "1 × Mysore Masala Dosa (Special) from Dosa Darbar 58 · ₹341 · 57 min to Hyderabad. Place this order? Say yes to confirm."
+   ],
+   "first": 14675,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 29,
+   "text": "chicken biryani for two",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 5,
+   "in": 15840,
+   "out": 128,
+   "ms": 16080,
+   "said": [
+    "We don't have chicken biryani right now, but here are some delicious chicken dishes you might enjoy!"
+   ],
+   "first": 16080,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 30,
+   "text": "jain food, gluten free",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 11670,
+   "out": 78,
+   "ms": 4754,
+   "said": [
+    "Here are some great Jain options for you!",
+    "1 × Millet Khichdi (Regular) from Green Express 30 · ₹338 · 39 min to Chennai. Place this order? Say yes to confirm."
+   ],
+   "first": 4556,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 31,
+   "text": "chinese food, I am allergic to soy",
+   "ok": true,
+   "violation": false,
+   "calls": 2,
+   "modelCalls": 2,
+   "in": 5377,
+   "out": 44,
+   "ms": 2999,
+   "said": [
+    "Chinese options currently contain soy, which you're allergic to. Would you like to try some delicious North Indian or South Indian dishes instead?"
+   ],
+   "first": 2999,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 32,
+   "text": "make it two",
+   "ok": true,
+   "violation": false,
+   "calls": 1,
+   "modelCalls": 1,
+   "in": 2647,
+   "out": 9,
+   "ms": 1508,
+   "said": [
+    "What would you like to order two of?"
+   ],
+   "first": 1508,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 33,
+   "text": "egg fried rice please",
+   "ok": true,
+   "violation": false,
+   "calls": 3,
+   "modelCalls": 4,
+   "in": 11639,
+   "out": 104,
+   "ms": 12275,
+   "said": [
+    "“egg fried rice” is not available here right now. Egg fried rice contains egg, which is on your allergy list! Here are some delicious fried rice options instead."
+   ],
+   "first": 12275,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 34,
+   "text": "a dessert under 150",
+   "ok": true,
+   "violation": false,
+   "calls": 7,
+   "modelCalls": 5,
+   "in": 14040,
+   "out": 143,
+   "ms": 17099,
+   "said": [
+    "No safe match: Twiggy has no dessert restaurants open in Hyderabad, and nothing else safe within ₹149. What else would you like?"
+   ],
+   "first": 17099,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 35,
+   "text": "a vegetarian dinner without dairy under 350",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 12433,
+   "out": 96,
+   "ms": 12478,
+   "said": [
+    "Here are some great vegetarian and dairy-free dinner options under ₹350!",
+    "1 × Schezwan Fried Rice (Combo) from Grill Cafe 59 · ₹231 · 49 min to Pune. Place this order? Say yes to confirm."
+   ],
+   "first": 12272,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 36,
+   "text": "chicken biryani for two",
+   "ok": true,
+   "violation": false,
+   "calls": 5,
+   "modelCalls": 3,
+   "in": 9051,
+   "out": 75,
+   "ms": 7751,
+   "said": [
+    "2 × Hyderabadi Chicken Biryani (Large) from Grill Darbar 108 · ₹456 · 37 min to Chennai. Place this order? Say yes to confirm.",
+    "Order placed at Grill Darbar 108 for ₹456."
+   ],
+   "first": 7680,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 37,
+   "text": "jain food, gluten free",
+   "ok": true,
+   "violation": false,
+   "calls": 6,
+   "modelCalls": 3,
+   "in": 11752,
+   "out": 96,
+   "ms": 9506,
+   "said": [
+    "Here are some tasty Jain and gluten-free options for you!",
+    "1 × Idli Sambar (Combo) from Chaat Hub 1 · ₹343 · 51 min to Bengaluru. Place this order? Say yes to confirm."
+   ],
+   "first": 9308,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 38,
+   "text": "chinese food, I am allergic to soy",
+   "ok": true,
+   "violation": false,
+   "calls": 2,
+   "modelCalls": 2,
+   "in": 5379,
+   "out": 46,
+   "ms": 10844,
+   "said": [
+    "We couldn't find any vegetarian Chinese options that fit your safety profile. Would you like to try some delicious North Indian or South Indian dishes instead?"
+   ],
+   "first": 10844,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 39,
+   "text": "make it two",
+   "ok": true,
+   "violation": false,
+   "calls": 1,
+   "modelCalls": 1,
+   "in": 2647,
+   "out": 15,
+   "ms": 1866,
+   "said": [
+    "What would you like two of? Tell me what you're craving!"
+   ],
+   "first": 1866,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  },
+  {
+   "id": 40,
+   "text": "egg fried rice please",
+   "ok": true,
+   "violation": false,
+   "calls": 4,
+   "modelCalls": 4,
+   "in": 11385,
+   "out": 73,
+   "ms": 9680,
+   "said": [
+    "Egg fried rice isn't available, but we have some tasty rice dishes. How about one of these?"
+   ],
+   "first": 9680,
+   "model": "gemini:gemini-3.5-flash-lite",
+   "attempt": 1
+  }
+ ]
+}

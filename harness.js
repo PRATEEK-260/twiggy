@@ -7,8 +7,11 @@ process.env.IN_PROCESS = '1';
 process.env.DB = ':memory:';
 const {app} = await import('./server.js');
 const server = http.createServer(app);
+// Model providers are real hosts; only localhost goes to the in-memory server.
+const network = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const request = new Request(input, init), url = new URL(request.url);
+  if (!['localhost', '127.0.0.1'].includes(url.hostname)) return network(input, init);
   const body = Buffer.from(await request.arrayBuffer());
   const chunks = [];
   const socket = new Duplex({

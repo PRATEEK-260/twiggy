@@ -1,0 +1,16 @@
+MCP Inspector 2.20.0 (--cli, Streamable HTTP) against a local server, 23 Dec 2026
+PASS no token is refused
+PASS 8 tools | search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, cancel_order
+PASS every tool has input and output schemas
+PASS search | Kadai Paneer (Combo) ₹184
+PASS get_menu | 18 dishes
+PASS peanut dish refused | Blocked: Lemon Rice (Regular) contains peanut (profile)
+PASS non-veg dish refused | Blocked: Chettinad Chicken is non-veg, not veg (profile)
+PASS add 2 | total ₹368
+PASS view_cart
+PASS made-up confirmation refused | Invalid or expired confirmation
+PASS preview | ₹368
+PASS order placed after preview | PLACED
+PASS same confirmation cannot make a second order | Invalid or expired confirmation
+PASS track_order | PLACED
+PASS cancel_order | CANCELLED
