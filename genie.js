@@ -148,7 +148,10 @@ async function respond(message, auth, port, state, send) {
           notes.map(n => n + ' ').join('') + 'Place this order? Say yes to confirm.';
     }
     // "non veg" asks for meat or fish; "no non veg" asks for the opposite.
-    const noMeat = /\b(?:no|not|without|avoid|bina)\s+(?:any\s+)?non[- ]?veg|non[- ]?veg\w*\s+(?:nahi|mat)\b/.test(m);
+    // A refusal anywhere in the same clause counts, unless it is about veg ("dont want veg").
+    const noMeat = m.split(/[,;.]|\bbut\b/).some(
+        c => /\b(?:no|not|dont|doesnt|cant|wont|never|without|avoid|skip|stop|bina|nahi|nahin|mat)\b(?:\s+(?!veg\b)[^\s]+){0,6}?\s+non[- ]?veg/.test(c) ||
+            /\bnon[- ]?veg\w*(?:\s+\S+){0,3}?\s+(?:nahi|nahin|mat|na|not)\b/.test(c));
     const wantsMeat = !noMeat && /\bnon[- ]?veg/.test(m);
     const cart = await call('view_cart');
     send({cart});
@@ -306,7 +309,8 @@ async function respond(message, auth, port, state, send) {
     if ((near || cheaper || pricier || another || capChange) && !mentionsDish &&
         (base || cart.items.length > 1)) {
       if (!base) return 'Which dish should I change?';
-      const g = {...filters, ...(wantsMeat && profile.diet === 'nonveg' ? {nonveg_only: true} : {})};
+      const g = {...filters, ...(wantsMeat && profile.diet === 'nonveg' ? {nonveg_only: true} : {}),
+                 ...(noMeat ? {nonveg_only: false, diet: filters.diet === 'jain' ? 'jain' : 'veg'} : {})};
       let min = 0, order = null, label = '';
       if (near) {
         const x = Number(near[1]);
@@ -423,6 +427,9 @@ async function respond(message, auth, port, state, send) {
       return 'Your profile excludes meat. Which safe alternative would you like?';
     // Set from the user's words only, and only for this request and its follow-ups.
     delete f.nonveg_only;
+    if (wantsMeat && ['veg', 'jain', 'eggetarian'].includes(filters.diet) &&
+        !/^non[- ]?veg\w*$|\b(want|show|suggest|recommend|order|get|give|add|chahiye|khana)\b/.test(m))
+      return 'You asked for ' + filters.diet + ' food earlier, so I kept that. Say “show me non-veg” to switch.';
     if (wantsMeat) {
       f.nonveg_only = true;
       delete f.veg;
@@ -445,6 +452,8 @@ async function respond(message, auth, port, state, send) {
         /\b(no|without|avoid|free|nahi|bina|skip)\b/.test(m);
     if (/jain/.test(m) || noRoots)
       f.diet = 'jain';
+    else if (noMeat)
+      f.diet = f.diet === 'jain' ? 'jain' : 'veg';
     else if (/\b(veg(etarian)?|vegan)\b/.test(m) && !wantsMeat)
       f.diet = 'veg';
     if (/less spicy|mild|not spicy|kam teekha/.test(m)) {
@@ -489,8 +498,8 @@ async function respond(message, auth, port, state, send) {
     // An explicit "order/add/get me" from the user outranks a model's "suggest".
     const ordering = /^(?:please |pls |can you |could you )?(?:order|add|get me|i want|ill have|buy)\b/.test(m);
     const suggesting = (action === 'suggest' && !ordering) || ranking ||
-        // A broad non-veg request gets choices, never a dish picked straight into the cart.
-        (wantsMeat && !query && !swap) ||
+        // A broad non-veg request (or refusal) gets choices, never a dish picked straight into the cart.
+        ((wantsMeat || noMeat) && !query && !swap) ||
         /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
             .test(m);
     // Only adding a dish to a non-empty cart spends what is already in it.

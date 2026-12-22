@@ -94,6 +94,29 @@ for (const city of ['Bengaluru', 'Mumbai', 'Delhi', 'Chennai', 'Hyderabad', 'Pun
   const r = await chat(await user(), 'suggest something, no non veg');
   assert(r.cards.length && r.cards.every(d => ['veg', 'jain'].includes(d.diet)), r.text);
 }
+// Any way of refusing non-veg sets a veg limit that lasts, and never reads as asking for it.
+for (const no of ['no nonveg', 'no non-veg please', 'without nonveg', 'nonveg nahi', 'non veg mat dena', 'i dont eat non veg',
+                  "I don't want any non veg", 'do not show me non veg', 'i never eat nonveg', 'avoid all non vegetarian food',
+                  'mujhe non veg nahi chahiye', 'bina non veg', 'i am not eating non veg today']) {
+  const auth = await user();
+  const first = await chat(auth, no);
+  for (const r of [first, await chat(auth, 'suggest something')])
+    assert(r.cards.every(d => ['veg', 'jain'].includes(d.diet)), no + ': ' + r.cards.map(d => d.name));
+  const chicken = await chat(auth, 'order butter chicken');
+  assert(!(await post('view_cart', auth, {})).items.length, no + ' then chicken: ' + chicken.text);
+}
+// Refusing something else, or veg, is still a non-veg request.
+for (const ok of ['non veg, no peanuts', 'i dont want veg, show me non veg', 'i dont want veg i want non veg', 'no peanuts but non veg'])
+  onlyMeat(await chat(await user(), ok), ok);
+// A stricter diet stated earlier stays until the user clearly asks to switch.
+{
+  const auth = await user();
+  await chat(auth, 'suggest something jain');
+  assert.match((await chat(auth, 'hmm non veg and all')).text, /asked for jain food earlier/);
+  const kept = await chat(auth, 'suggest something, no non veg');
+  assert(kept.cards.length && kept.cards.every(d => d.diet === 'jain'), 'jain kept: ' + kept.cards.map(d => d.diet));
+  onlyMeat(await chat(auth, 'show me non veg'), 'clear switch');
+}
 // 6. Vegetarian profiles are still protected.
 for (const diet of ['veg', 'jain', 'eggetarian'])
   assert.match((await chat(await user({diet}), 'i want non veg')).text, /excludes meat/);
