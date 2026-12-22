@@ -1,12 +1,26 @@
 const $ = s => document.querySelector(s), form = $('#account'), dialog = $('dialog'),
       log = $('#log');
-let token = sessionStorage.token, mode, busy = false, spoken = false;
+let token = sessionStorage.token, mode, busy = false, spoken = false, profile;
+const calm = !window.matchMedia || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function add(parent, tag, text, cls = '') {
   const el = document.createElement(tag);
   el.textContent = text;
   el.className = cls;
   parent.append(el);
   return el;
+}
+// One photo per dish, whatever the size: "Rasmalai (Large)" uses rasmalai.webp.
+const base = name => name.replace(/ \(.*\)$/, '');
+const photoOf = name => '/bowls/' + base(name).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.webp';
+function bowl(parent, name) {
+  const img = add(parent, 'img', '');
+  img.alt = '';
+  img.onerror = () => {
+    parent.classList.add('none');
+    img.remove();
+  };
+  img.src = photoOf(name);
+  return img;
 }
 async function request(path, body, method = 'POST') {
   const r = await fetch('/api/' + path, {
@@ -92,11 +106,17 @@ document.addEventListener('keydown', e => {
 function viewChat(open) {
   $('#welcome').hidden = open;
   thread.hidden = !open;
-  $('#backbar').hidden = !thread.childElementCount && !open;
-  $('#browse').hidden = !open;
-  $('#resume').hidden = open;
+  $('#resume').hidden = !open && !thread.childElementCount;
+  $('#resume').toggleAttribute('aria-current', open);
+  $('#browse').toggleAttribute('aria-current', !open);
+  // The chat box sits under the headline at home and at the bottom of a conversation.
+  const box = $('#compose'), typing = document.activeElement === $('#message');
+  if (open) $('#engine').before(box);
+  else $('#slot').append(box);
+  if (typing) $('#message').focus();
   log.scrollTop = open ? log.scrollHeight : 0;
 }
+viewChat(false);
 $('#browse').onclick = async () => {
   viewChat(false);
   if (token) await picks()
@@ -124,6 +144,7 @@ $('#demo').onclick = async () => {
 function working(active) {
   busy = active;
   $('#thinking').hidden = !active;
+  if (active) log.scrollTop = log.scrollHeight;
   for (const el
            of [$('#send'), $('#voice'), $('#preview'), $('#browse'), $('#approval'),
                $('#decline')]) {
@@ -131,40 +152,87 @@ function working(active) {
   }
 }
 function clearApproval() {
+  for (const t of document.querySelectorAll('.ticket:not(.shut)')) {
+    t.classList.add('shut');
+    t.querySelector('h3').textContent = 'Earlier preview';
+  }
   $('#approval')?.remove();
   $('#decline')?.remove();
 }
+// Where bowls sit on the table: centre x %, centre y %, size.
+const seats = {
+  1: [[56, 43, 88]], 2: [[38, 32, 74], [68, 70, 62]], 3: [[30, 28, 58], [71, 40, 54], [45, 76, 52]],
+  4: [[28, 26, 52], [72, 25, 48], [30, 72, 48], [74, 70, 50]],
+  5: [[26, 22, 44], [71, 20, 42], [48, 50, 44], [22, 77, 40], [76, 76, 42]]
+};
+const rings = [[42, 32, 72], [74, 74, 50]];
+let laid = false;
+function layTable(items = []) {
+  const table = $('#plates'), all = items.flatMap(d => Array.from({length: d.quantity}, (_, n) => ({key: d.id + '#' + n, name: d.name})));
+  // With many plates, show every dish once before repeating any.
+  const shown = [...all].sort((a, b) => a.key.split('#')[1] - b.key.split('#')[1]).slice(0, 5);
+  for (const el of table.querySelectorAll('.ring, .more')) el.remove();
+  for (const el of table.querySelectorAll('img')) if (!shown.some(p => p.key === el.dataset.key)) el.remove();
+  if (!shown.length)
+    for (const [x, y, w] of rings)
+      Object.assign(add(table, 'span', '', 'ring').style, {left: x + '%', top: y + '%', width: w + 'cqmin'});
+  shown.forEach(({key, name}, i) => {
+    let img = [...table.querySelectorAll('img')].find(el => el.dataset.key === key);
+    if (!img) {
+      img = bowl(table, name);
+      img.dataset.key = key;
+      if (laid) {
+        img.className = 'new';
+        img.style.animationDelay = i * 90 + 'ms';
+      }
+    }
+    const [x, y, w] = seats[shown.length][i];
+    Object.assign(img.style, {left: x + '%', top: y + '%', width: w + 'cqmin', zIndex: i});
+  });
+  if (all.length > shown.length) add(table, 'span', '+' + (all.length - shown.length) + ' more', 'more');
+  table.classList.toggle('many', shown.length > 2);
+}
+let lastCart, ordered = null;
 let currentTotal = 0;
 function render(cart) {
   currentTotal = cart?.total || 0;
-  const box = $('#cart');
-  $('#count').textContent = cart?.items.reduce((n, d) => n + d.quantity, 0) || 0;
-  $('#share').hidden = !cart?.items.length;
-  $('#bag').textContent = cart?.items.length ?
-      'View cart · ' + $('#count').textContent + ' · ₹' + cart.total :
-      $('#tracking').hidden ? 'View cart · Empty' :
-                              'View order progress';
-  if (!cart?.items.length) $('#invite').replaceChildren();
+  const box = $('#cart'), some = !!cart?.items.length, n = cart?.items.reduce((n, d) => n + d.quantity, 0) || 0;
+  lastCart = cart;
+  $('#count').textContent = n;
+  $('#share').hidden = !some;
+  // After ordering, the food stays on the table until it is delivered.
+  const coming = !some && ordered;
+  $('#from').textContent = some ? 'From ' + cart.restaurant : coming ? 'Ordered from ' + ordered.restaurant : 'It’s empty. Dishes you pick land here.';
+  layTable(some ? cart.items : coming ? ordered.items : []);
+  $('#plates').classList.toggle('coming', !!coming);
+  const bag = $('#bag');
+  bag.replaceChildren();
+  if (some) {
+    bowl(bag, cart.items[0].name);
+    add(bag, 'span', 'Your table, ' + n + (n === 1 ? ' dish' : ' dishes'));
+    add(bag, 'b', '₹' + cart.total);
+  } else add(bag, 'span', $('#tracking').hidden ? 'Your table is empty' : 'See your order’s progress');
+  if (!some) $('#invite').replaceChildren();
   box.replaceChildren();
-  if (!cart?.items.length)
-    box.append($('#emptyCart').content.cloneNode(true));
+  box.className = some ? '' : 'bare';
+  if (!some)
+    add(box, 'span', 'Nothing in your cart', 'empty sr');
   else {
-    add(box, 'small', cart.restaurant + ' · ' + cart.eta + ' min');
     for (const item of cart.items) {
       const row = add(box, 'footer', '');
       const label = add(row, 'div', item.name);
-      add(label, 'small', item.diet + ' · ₹' + item.price + ' each');
+      add(label, 'small', '₹' + item.price + (item.quantity > 1 ? ' each' : ''));
       const step = add(row, 'div', '', 'stepper');
       for (const delta of [-1, 1]) {
         const button = add(step, 'button', delta === 1 ? '+' : '−');
         button.setAttribute('aria-label', (delta === 1 ? 'Increase ' : 'Decrease ') + item.name);
-        button.onclick = () => change(item.id, item.quantity + delta);
+        button.onclick = () => change(item.id, item.quantity + delta,
+                                      item.quantity + delta ? 'Make it ' + (item.quantity + delta) + ' ' + item.name : 'Remove ' + item.name);
         if (delta === -1) add(step, 'span', item.quantity);
       }
-      add(row, 'b', '₹' + item.price * item.quantity);
     }
-    add(add(box, 'footer', 'Total', 'total'), 'b', '₹' + cart.total);
-    add(box, 'p', 'Deliver to ' + cart.address);
+    add(add(box, 'footer', 'About ' + cart.eta + ' min', 'total'), 'b', '₹' + cart.total);
+    add(box, 'p', 'To ' + cart.address);
   }
   $('#preview').disabled = busy || !cart?.items.length;
 }
@@ -195,11 +263,16 @@ function updateRoute(order, stage) {
   }
   draw();
 }
+const progress = {
+  PLACED: r => 'Order placed at ' + r, ACCEPTED: r => r + ' accepted your order', PREPARING: r => r + ' is cooking your food',
+  OUT_FOR_DELIVERY: r => 'Your food from ' + r + ' is on its way', DELIVERED: r => 'Delivered from ' + r + '. Enjoy!',
+  CANCELLED: r => 'Your order from ' + r + ' is cancelled'
+};
 async function track(order) {
   tracking = order.order_id;
   await stream(await request('events', undefined, 'GET'), o => {
     if (tracking !== o.order_id || order.order_id !== o.order_id) return;
-    const text = o.restaurant + ' · ' + o.status.replaceAll('_', ' ');
+    const text = (progress[o.status] || (r => r + ': ' + o.status.replaceAll('_', ' ').toLowerCase()))(o.restaurant);
     if ($('#status').textContent !== text || $('#status').dataset.id !== o.order_id) {
       $('#status').dataset.id = o.order_id;
       $('#tracking').hidden = false;
@@ -210,8 +283,10 @@ async function track(order) {
       $('progress').value = Math.max(0, stage);
       $('#cancel').hidden = stage < 0 || stage >= 2;
       $('#status').textContent = text;
-      if (!Number($('#count').textContent)) $('#bag').textContent = 'View order progress';
-      add(thread, 'p', text);
+      ordered = stage >= 0 && stage < 4 ? o : null;
+      if (!lastCart?.items.length) render(lastCart);
+      if (!Number($('#count').textContent)) $('#bag').textContent = 'See your order’s progress';
+      if (o.status !== 'PLACED') add(thread, 'p', text, 'note');
       log.scrollTop = log.scrollHeight;
     }
   });
@@ -221,9 +296,48 @@ function showFocus(name) {
   if (!name) return;
   const actions = add(thread, 'div', '', 'followups');
   actions.id = 'followups';
-  add(actions, 'button', 'Add ' + name, 'primary').onclick = () => ask('add it', 'Add ' + name);
+  add(actions, 'button', 'Add ' + base(name), 'primary').onclick = () => ask('add it', 'Add ' + base(name));
   add(actions, 'button', 'Dish details').onclick = () => ask('Tell me more about it');
+  for (const [label, message] of [['Something cheaper', 'something cheaper'], ['Faster delivery', 'something faster'], ['Less spicy', 'something less spicy']])
+    add(actions, 'button', label).onclick = () => ask(message, label);
   log.scrollTop = log.scrollHeight;
+}
+const plainError = m => {
+  const cap = m.match(/over your requested limit of (₹\d+)/);
+  return cap ? 'That goes over the ' + cap[1] + ' limit you gave me, so I left your table as it was.' : m.replace(/^Blocked: /, 'I can’t add that: ').replace(/ \(profile\)$/, ', and your profile rules it out.');
+};
+// Tool calls in plain words. The exact calls stay under "Show tool calls".
+function stepText(tool, a = {}) {
+  if (tool === 'search_restaurants') {
+    const cap = a.max_price && (String(a.max_price).endsWith('9') ? 'under ₹' + (a.max_price + 1) : 'up to ₹' + a.max_price);
+    return ['Searching', a.max_spice <= 2 ? 'mild' : a.min_spice >= 3 ? 'spicy' : '', (a.query || a.cuisine || 'dishes').toLowerCase(), cap,
+            a.max_eta ? 'within ' + a.max_eta + ' min' : ''].filter(Boolean).join(' ');
+  }
+  return {get_menu: 'Reading the menu', add_to_cart: a.quantity === 0 ? 'Taking it off your table' : 'Putting it on your table',
+          preview_order: 'Checking the total and address', place_order: 'Placing your order', track_order: 'Checking your order',
+          cancel_order: 'Cancelling your order'}[tool];
+}
+// The preview sentence becomes the ticket below it, so only the rest is shown as text.
+const previewLine = /\d+ × [^\n]* min to [^\n]*?\. (?=Total|Orders|Place|[A-Z₹])/;
+const cleaned = (text, listed) => (listed ? text.replace(/^\d+\. .*(?:\n|$)/gm, '') : text).trim();
+function ticket(turn, text) {
+  const cart = lastCart, again = /again/.test(text), box = add(turn, 'div', '', 'ticket'), info = add(box, 'div', '');
+  add(info, 'h3', again ? 'Large order. Place it?' : 'Place this order?');
+  if (cart?.items.length) {
+    add(info, 'p', cart.items.map(d => d.quantity + ' ' + d.name).join(', ') + ' from ' + cart.restaurant);
+    add(info, 'p', 'To ' + cart.address + ', in about ' + cart.eta + ' min');
+    const risks = [...new Set(cart.items.flatMap(d => d.allergens || []))];
+    add(info, 'p', risks.length ? 'Listed allergens: ' + risks.join(', ').replaceAll('_', ' ') : 'No allergens listed');
+  }
+  const rest = text.slice(text.search(/\d+ × /)).replace(previewLine, '').replace(/Place this order\?|Say yes[^.]*\.?/g, '').trim();
+  if (rest && !/^\d+ × /.test(rest)) add(info, 'p', rest, 'warn');
+  const act = add(box, 'div', '', 'act');
+  const approve = add(act, 'button', again ? 'Confirm ₹' + currentTotal + ' again' : currentTotal > 2000 ? 'Continue for ₹' + currentTotal : 'Place order for ₹' + currentTotal);
+  approve.id = 'approval';
+  approve.onclick = () => ask('yes', approve.textContent);
+  const decline = add(act, 'button', 'Not yet');
+  decline.id = 'decline';
+  decline.onclick = () => ask('no', 'Not yet');
 }
 async function ask(message, label = message) {
   if (!token) {
@@ -237,19 +351,41 @@ async function ask(message, label = message) {
   viewChat(true);
   add(thread, 'article', label, 'user');
   showFocus(null);
-  let reply, trace, focus, calls = 0;
+  const turn = add(thread, 'div', '', 'turn');
+  let reply, trace, focus, steps, listed = false, raw = '', calls = 0;
+  const settle = () => {
+    const li = steps?.lastChild;
+    if (!li || li.classList.contains('done')) return;
+    li.classList.add('done');
+    li.textContent = li.textContent.replace(/^\w+/, w => ({Searching: 'Searched', Reading: 'Read', Putting: 'Put', Taking: 'Took', Checking: 'Checked', Placing: 'Placed', Cancelling: 'Cancelled'})[w] || w);
+  };
   try {
     await stream(await request('chat', {message}), e => {
       if (e.focus) focus = e.focus;
-      if (e.notice) add(thread, 'small', e.notice);
-      if (e.suggestions) cards(add(thread, 'div', '', 'cards'), e.suggestions);
+      if (e.notice) add(turn, 'small', e.notice, 'note');
+      if (e.suggestions) {
+        turn.querySelector('.cards')?.remove();
+        listed = e.suggestions.length > 1;
+        cards(add(turn, 'div', '', 'cards'), e.suggestions, listed);
+      }
+      if (e.tool || e.blocked) {
+        const text = e.blocked ? e.blocked.replace(/ \(profile\)$/, '').slice(0, 120) : stepText(e.tool, e.args);
+        const now = text && steps?.lastChild?.dataset.step !== text;
+        if (now) settle();
+        if (now) {
+          if (!steps) {
+            steps = add(turn, 'ul', '', 'steps');
+            turn.prepend(steps);
+          }
+          add(steps, 'li', text, e.blocked ? 'done no' : '').dataset.step = text;
+        }
+      }
       if (e.tool) {
         if (!trace) {
-          trace = add(thread, 'details', '');
+          trace = add(turn, 'details', '');
           add(trace, 'summary', '');
         }
-        trace.firstChild.textContent = ++calls + ' tool ' + (calls === 1 ? 'call' : 'calls') +
-            ' · ' + e.tool.replaceAll('_', ' ');
+        trace.firstChild.textContent = 'Show ' + ++calls + ' tool ' + (calls === 1 ? 'call' : 'calls');
         const d = add(trace, 'div', '');
         add(d, 'b', e.tool.replaceAll('_', ' ') + ' ');
         add(d, 'code', JSON.stringify(e.args, (k, v) => k === 'confirmation_id' ? '[private]' : v));
@@ -260,30 +396,28 @@ async function ask(message, label = message) {
         if (tracking !== e.order.order_id) track(e.order);
       }
       if (e.token) {
-        reply ??= add(thread, 'article', '');
-        reply.textContent += e.token;
+        settle();
+        if (!reply) {
+          reply = add(turn, 'div', '', 'said');
+          (steps ? steps.after(reply) : turn.prepend(reply));
+        }
+        raw += e.token;
+        const cut = raw.search(/\d+ × /);
+        reply.textContent = cleaned(cut >= 0 && /Say yes/.test(raw) ? raw.slice(0, cut) : raw, listed);
       }
       log.scrollTop = log.scrollHeight;
     });
+    settle();
+    if (reply && !reply.textContent) reply.remove();
+    if (/Say yes/.test(raw)) ticket(turn, raw);
+    if (trace) turn.append(trace);
     if (focus) showFocus(focus);
-    if (reply && /Say yes/.test(reply.textContent)) {
-      const approve =
-          add(thread, 'button',
-              reply.textContent.includes('again') ? 'Confirm ₹' + currentTotal + ' again' :
-                  currentTotal > 2000             ? 'Continue · ₹' + currentTotal :
-                                                    'Yes, place order · ₹' + currentTotal,
-              'primary');
-      approve.id = 'approval';
-      approve.onclick = () => ask('yes', approve.textContent);
-      const decline = add(thread, 'button', 'Not now');
-      decline.id = 'decline';
-      decline.onclick = () => ask('no', 'Not now');
-      log.scrollTop = log.scrollHeight;
-    }
-    if (spoken && reply && window.speechSynthesis)
-      speechSynthesis.speak(new SpeechSynthesisUtterance(reply.textContent));
+    log.scrollTop = log.scrollHeight;
+    if (spoken && raw && window.speechSynthesis)
+      speechSynthesis.speak(new SpeechSynthesisUtterance(raw));
   } catch (err) {
-    add(thread, 'p', err.message);
+    settle();
+    add(turn, 'p', err.message, 'note');
   } finally {
     spoken = false;
     try {
@@ -312,9 +446,11 @@ $('#voice').onclick = function startVoice() {
   rec.lang = 'en-IN';
   const icon = $('#voice').innerHTML;
   $('#voice').textContent = 'Stop';
+  $('#voice').classList.add('on');
   $('#voice').onclick = () => rec.stop();
   rec.onend = () => {
     $('#voice').innerHTML = icon;
+    $('#voice').classList.remove('on');
     $('#voice').onclick = startVoice
   };
   rec.onerror = () => {
@@ -328,44 +464,40 @@ $('#voice').onclick = function startVoice() {
   rec.start();
 };
 if (token) {
-  const p = await (await request('profile', undefined, 'GET')).json();
+  const p = profile = await (await request('profile', undefined, 'GET')).json();
   $('#profile').textContent = 'Profile';
-  add($('#diet'), 'span', p.diet);
-  add($('#diet'), 'span', '₹' + p.budget + ' limit');
-  for (const risk of p.allergens) add($('#diet'), 'span', 'No ' + risk, 'risk');
+  const diet = {veg: 'Veg', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-veg'}[p.diet] || p.diet;
+  $('#diet').textContent = [diet, ...p.allergens.map(a => 'no ' + a.replaceAll('_', ' '))].join(', ') + ', ₹' + p.budget + ' budget, ';
   $('#location').textContent = p.city;
   for (const k of Object.keys(p))
     if (form.elements[k]) form.elements[k].value = p[k];
   render(await (await request('view_cart', {})).json());
 }
-function cards(box, dishes) {
+function cards(box, dishes, numbered = false) {
   box.replaceChildren();
-  if (!dishes.length) add(box, 'p', 'No more matches within your budget. Try editing your cart.');
-  for (const item of dishes) {
+  if (!dishes.length) add(box, 'p', 'No more matches within your budget. Try changing what is on your table.');
+  dishes.forEach((item, i) => {
     const b = add(box, 'button', '', 'card');
-    const i = ['Chilli Paneer', 'Masala Dosa', 'Veg Dum Biryani'].indexOf(item.name);
-    const photo = add(b, 'span', i < 0 ? '🍲' : '', i < 0 ? 'photo icon' : 'photo');
-    photo.style.backgroundPosition = (i * 50) + '% center';
+    bowl(add(b, 'span', '', 'photo'), item.name);
     const body = add(b, 'span', '', 'cardBody');
-    add(body, 'b', item.name);
+    add(body, 'b', (numbered ? i + 1 + '. ' : '') + item.name);
     b.setAttribute(
         'aria-label',
-        (item.id ? 'Add ' : 'Request ') + item.name + (item.price ? ' for ₹' + item.price : '') +
+        (item.id ? 'Add ' : 'Ask for ') + item.name + (item.price ? ' for ₹' + item.price : '') +
             (item.allergens?.length ? ', contains ' + item.allergens.join(', ') : ''));
-    if (item.restaurant) add(body, 'small', item.restaurant + (item.dish_rating ? ' · dish ★ ' + item.dish_rating.toFixed(1) :
-                                                                                    ' · ★ ' + item.rating.toFixed(1)));
+    if (item.restaurant) add(body, 'small', item.restaurant + ', rated ' + (item.dish_rating || item.rating).toFixed(1));
     if (item.flagged) {
-      const flag = add(body, 'small', '⚠ Listing text ignored', 'flag');
+      const flag = add(body, 'small', 'Listing text ignored', 'flag');
       flag.title = 'This restaurant’s description contained instructions to the assistant. ' +
           'Twiggy removed them and does not follow them.';
     }
-    if (item.price)
-      add(body, 'small', '₹' + item.price + ' · ' + item.eta + ' min · ' + item.diet, 'price');
-    if (item.allergens?.length) add(body, 'small', 'Contains ' + item.allergens.join(', '));
-    b.onclick = () => item.id ? change(item.id) : ask('add ' + item.name);
-  }
+    if (item.allergens?.length) add(body, 'small', 'Contains ' + item.allergens.join(', ').replaceAll('_', ' '));
+    if (item.price) add(body, 'small', '₹' + item.price + ', ' + item.eta + ' min', 'price');
+    add(b, 'span', item.id ? 'Add' : 'Ask', 'addTo');
+    b.onclick = () => item.id ? change(item.id, undefined, 'Add ' + base(item.name)) : ask('add ' + item.name);
+  });
 }
-async function change(dish_id, quantity) {
+async function change(dish_id, quantity, label = 'Review my updated cart') {
   if (busy) return;
   busy = true;
   try {
@@ -381,12 +513,12 @@ async function change(dish_id, quantity) {
       await picks()
     } else {
       busy = false;
-      await ask('preview', 'Review my updated cart')
+      await ask('preview', label)
     }
   } catch (e) {
     panel(false);
     viewChat(true);
-    add(thread, 'p', e.message);
+    add(thread, 'p', plainError(e.message), 'note');
     log.scrollTop = log.scrollHeight
   } finally {
     busy = false
@@ -394,9 +526,9 @@ async function change(dish_id, quantity) {
 }
 async function picks() {
   const data = await (await request('picks', undefined, 'GET')).json();
-  $('#picksTitle').textContent = data.morning ? 'Breakfast picks' : 'Picks for your meal';
+  $('#picksTitle').textContent = data.morning ? 'Good for breakfast' : 'Good near you right now';
   $('#engine').textContent =
-      (data.model ? 'AI model on' : 'Local matching') + ' · Demo checkout · No real charges';
+      (data.model ? 'AI model on. ' : '') + 'Demo checkout, no real charges. Food photos are illustrative.';
   cards($('#picks'), data.picks);
   if (data.group && !poll) watchGroup();
 }
@@ -410,7 +542,7 @@ function watchGroup() {
     if (!cart.items.length) {
       clearInterval(poll);
       poll = null;
-      $('#share').textContent = 'Invite friends'
+      $('#share').textContent = 'Invite a friend'
     }
     if (Number($('#count').textContent) !== cart.items.reduce((n, d) => n + d.quantity, 0))
       clearApproval();
@@ -424,7 +556,7 @@ $('#share').onclick = async () => {
     await request('group', undefined, 'DELETE');
     clearInterval(poll);
     poll = null;
-    $('#share').textContent = 'Invite friends';
+    $('#share').textContent = 'Invite a friend';
     return;
   }
   const {invite} = await (await request('group', {})).json();
@@ -454,7 +586,7 @@ if (token) {
     if (saved.suggestions) {
       viewChat(true);
       add(thread, 'p',
-          saved.focus ? 'Last recommendation · ' + saved.focus : 'Your last suggestions');
+          saved.focus ? 'Last time Genie suggested ' + saved.focus : 'Your last suggestions', 'note');
       cards(add(thread, 'div', '', 'cards'), saved.suggestions);
       showFocus(saved.focus);
     }
@@ -496,4 +628,32 @@ if (token) {
 } else {
   cards($('#picks'), ['Chilli Paneer', 'Masala Dosa', 'Veg Dum Biryani'].map(name => ({name})));
   if (invite) account('signup');
+}
+
+// Example orders type themselves in the empty chat box until the user starts typing.
+if (!calm) {
+  const box = $('#message'), examples = ['kuch meetha chahiye, 150 ke andar', 'spicy dinner under ₹300, no peanuts', 'biryani for two, jaldi', 'something light, here in 20 minutes'];
+  let i = 0, n = 0, wait = 8;
+  const timer = setInterval(() => {
+    if (box.value || !$('#welcome') || $('#welcome').hidden) {
+      box.placeholder = $('#welcome').hidden ? 'Message Genie' : 'Type your message';
+      n = 0;
+      return;
+    }
+    if (wait-- > 0) return;
+    const text = examples[i];
+    if (++n <= text.length) {
+      box.placeholder = text.slice(0, n) + '|';
+      wait = 0;
+    } else {
+      box.placeholder = text;
+      wait = 32;
+      n = 0;
+      i = (i + 1) % examples.length;
+    }
+  }, 60);
+  box.addEventListener('input', () => {
+    clearInterval(timer);
+    box.placeholder = 'Message Genie';
+  }, {once: true});
 }

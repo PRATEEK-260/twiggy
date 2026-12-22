@@ -1,51 +1,45 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Genie · Twiggy</title>
+<title>Twiggy: tell Genie what you feel like eating</title>
+<meta name="description" content="Order food by chat in English, Hindi or Hinglish. Genie finds it, you say yes.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/bowls/rasmalai.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&display=swap">
 <link rel="stylesheet" href="/style.css">
+<svg hidden><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol></svg>
 <header>
-<div class="brand"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#ff642e" d="M2 20h44c0 12-8 21-22 21S2 32 2 20"/><path fill="none" stroke="#ff642e" stroke-width="4" stroke-linecap="round" d="M13 13q-3-3 1-7m9 7q-3-5 2-10m9 10q-2-3 1-7"/><path fill="none" stroke="white" stroke-linecap="round" stroke-width="2.5" d="M16 26v2m16-2v2m-12 4q4 4 8 0"/></svg>twiggy</div>
-<span class="divider">Genie</span><small id="location"></small><button id="demo">Try demo</button><button id="profile">Sign in</button>
+<div class="brand">twiggy</div>
+<nav aria-label="Pages"><button id="browse">Home</button><button id="resume" hidden>Chat</button></nav>
+<div id="who"><span id="diet"></span><small id="location"></small></div><button id="demo">Try demo</button><button id="profile">Sign in</button>
 </header>
 <main><section aria-label="Chat with Genie">
-<nav hidden id="backbar"><button id="browse">‹ Browse dishes</button><button id="resume" hidden>Back to chat</button></nav>
 <div id="log" aria-live="polite">
 <div id="welcome">
-<div class="eyebrow"><span id="mark">✦</span> YOUR FOOD ASSISTANT</div>
-<h1>What are you <em>craving?</em></h1>
-<p>Tell Genie your tastes, budget or delivery time.</p>
-<div id="quick"><button data-prompt="Something spicy under ₹300">Spicy under ₹300</button><button data-prompt="Suggest something in 20 minutes">Ready in 20 min</button><button data-prompt="My usual">My usual</button></div>
-<div id="picksTitle">On the menu</div><div id="picks" class="cards"></div>
+<h1>Tell Genie what you feel like eating</h1>
+<p>Chat in English, Hindi or Hinglish. Genie finds it, you say yes.</p>
+<div id="slot"></div>
+<div id="quick"><b>Or tap one</b><button data-prompt="Kuch meetha, 150 ke andar">Kuch meetha, 150 ke andar</button><button data-prompt="Something spicy under ₹300">Spicy under ₹300</button><button data-prompt="Suggest something in 20 minutes">Here in 20 minutes</button><button data-prompt="My usual">My usual</button></div>
+<h2 id="picksTitle">On the menu</h2><div id="picks" class="cards"></div>
 </div><div id="thread" hidden></div></div>
-<div id="thinking" hidden>Genie is checking…</div>
-<form id="compose"><input id="message" placeholder="Ask Genie in English or Hinglish…" aria-label="Message Genie" required maxlength="500" autocomplete="off"><button type="button" id="voice" aria-label="Voice order"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg></button><button id="send" class="primary" aria-label="Send message"><svg viewBox="0 0 24 24"><path d="M3 4l18 8-18 8 3-8zM6 12h14"/></svg></button></form>
-<small id="engine">Demo checkout · No real charges</small></section>
-<button id="bag" aria-expanded="false" aria-controls="panel">View cart</button><div id="shade" hidden></div>
-<aside id="panel" aria-label="Your cart"><div class="cartHead"><h2>Your cart</h2><span id="count">0</span><button id="dismiss" aria-label="Close cart">×</button></div>
-<div id="diet"></div><div id="cart"></div>
-<button id="preview" class="primary">Review order</button>
-<button id="share" hidden>Invite friends</button><div id="invite"></div>
-<div id="tracking" hidden><h3>Order progress</h3><p id="status"></p><progress max="4" value="0"></progress><div id="route" hidden>
-<svg viewBox="0 0 300 130" role="img" aria-label="Simulated route from restaurant to your home">
-<rect width="300" height="130" rx="14" fill="#f1efe6"/>
-<path d="M0 30H300M0 95H300M70 0V130M160 0V130M245 0V130M0 68H300" fill="none" stroke="white" stroke-width="9"/>
-<path d="M12 40h43v42H12zM180 5h52v17h-52zM190 102h40v22h-40z" fill="#dbe5cf"/>
-<path id="road" d="M26 95H70V68H160V30H270" fill="none" stroke="#c74318" stroke-width="4" stroke-linejoin="round"/>
-<g font-family="system-ui" font-size="12" fill="#24331e"><text x="12" y="118">Kitchen</text><text x="246" y="18">Home</text></g>
-<circle cx="270" cy="30" r="5" fill="#273b25"/><circle id="driver" r="8" fill="#c74318" stroke="white" stroke-width="3"/>
+<div id="thinking" hidden><i></i><i></i><i></i><span>Genie is checking</span></div>
+<form id="compose"><input id="message" placeholder="Type your message" aria-label="Message Genie" required maxlength="500" autocomplete="off" enterkeyhint="send"><button type="button" id="voice" aria-label="Speak your order"><svg aria-hidden="true"><use href="#i-mic"/></svg><span>Speak</span></button><button id="send" aria-label="Send message"><span>Send</span><svg aria-hidden="true"><use href="#i-send"/></svg></button></form>
+<small id="engine">Demo checkout, no real charges. Food photos are illustrative.</small></section>
+<button id="bag" aria-expanded="false" aria-controls="panel">Your table is empty</button><div id="shade" hidden></div>
+<aside id="panel" aria-label="Your table"><div class="cartHead"><h2>Your table</h2><span id="count" class="sr">0</span><button id="dismiss" aria-label="Close your table">×</button></div>
+<p id="from"></p>
+<div id="plates"><button id="share" hidden>Invite a friend</button></div><div id="invite"></div>
+<div id="cart"></div>
+<button id="preview">Review order</button>
+<div id="tracking" hidden><h3 id="status"></h3><progress max="4" value="0" aria-label="Order progress"></progress><div id="route" hidden>
+<svg viewBox="0 0 300 110" role="img" aria-label="Simulated route from restaurant to your home">
+<path d="M0 30H300M0 90H300M70 0V110M160 0V110M245 0V110" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="9"/>
+<path id="road" d="M26 90H70V62H160V30H270" fill="none" stroke="#34112e" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+<g font-size="12" font-weight="650" fill="#34112e"><text x="8" y="78">Kitchen</text><text x="254" y="18">Home</text></g>
+<circle cx="270" cy="30" r="6" fill="#34112e"/><circle id="driver" r="9" fill="#cf2e1b" stroke="white" stroke-width="3"/>
 </svg><small>Simulated delivery route</small></div><button id="cancel">Cancel order</button></div>
-<div id="guest" hidden><h3>Friend’s group order</h3><p>Add one serving at a time. Your friend reviews and pays.</p><div id="menu"></div></div></aside></main>
+<div id="guest" hidden><h3>Your friend’s table</h3><p>Add one serving at a time. Your friend reviews and pays.</p><div id="menu"></div></div></aside></main>
 <dialog aria-labelledby="title"><form id="account" method="dialog"><h2 id="title">Create your account</h2>
 <fieldset id="credentials"><label>Email<input type="email" name="email" required></label><label>Password<input name="password" type="password" minlength="10" required></label></fieldset>
 <fieldset id="preferences"><label>Delivery address<input name="address" required></label><label>City<select name="city"><option>Bengaluru<option>Mumbai<option>Delhi<option>Pune<option>Hyderabad<option>Chennai</select></label><label>Diet<select name="diet"><option value="veg">Vegetarian<option value="jain">Jain<option value="eggetarian">Eggetarian<option value="nonveg">Non-vegetarian</select></label><label>Allergens, separated by commas<input name="allergens"></label><label>Budget in ₹<input type="number" name="budget" value="500" min="1" required></label></fieldset>
-<small role="alert" id="notice"></small><button class="primary" id="save">Sign up</button><button type="button" id="toggle">Log in instead</button><button type="button" id="close">Close</button></form></dialog>
-<template id="emptyCart">
-<div class="empty"><svg viewBox="0 0 168 136" aria-hidden="true">
-<ellipse cx="84" cy="120" rx="55" ry="7" fill="#f2e9db"/>
-<g stroke="#233e32" stroke-linejoin="round" stroke-linecap="round" stroke-width="3" fill="none">
-<path d="M61 52q0-34 20-34t20 34" stroke="#ec5c28"/>
-<path fill="#ffd29e" d="M46 43l71-6 12 75-22 7-67-6z"/>
-<path fill="#ffefd6" d="M46 43l58 4 3 72-67-6z"/>
-<path fill="#ffab70" d="M104 47l13-10 12 75-22 7z"/>
-<path d="M59 52q1-30 16-30t16 32M61 77v4m28-4v4m-21 7q7 8 14 0"/>
-<path stroke="#ed642f" d="M25 43l-9-5m14-6-5-9m110 39 9-5m-8 16 10 2"/>
-</g></svg><h3>Nothing in here yet</h3><p>Pick a dish or ask Genie to find something you’ll love.</p></div></template>
+<small role="alert" id="notice"></small><button id="save">Sign up</button><button type="button" id="toggle">Log in instead</button><button type="button" id="close">Close</button></form></dialog>
 <script type="module" src="/app.js"></script></html>

@@ -14,7 +14,7 @@ Copy `.env.example` to `.env`. Set LLM_API_KEY and LLM_MODEL to credentials and 
 
 Add a dish, select **Invite friends**, and copy the generated link. A friend signs in with a different account, opens the link and chooses from the shared restaurant. The owner sees updates within three seconds. The link lasts one hour, can be revoked with **End group order**, and closes on checkout or cart clearing. Share only with trusted friends. Anyone signed in with the link can add eligible dishes. Use a reachable host for friends on other devices.
 
-Breakfast suggestions use India time from 05:00 through 10:59. Three dishes have illustrative generated food images. The route shown during delivery is a simulation without GPS. Cart quantities, approvals and cancellation can be controlled without voice.
+Breakfast suggestions use India time from 05:00 through 10:59. Food photos are AI-generated illustrations, one per dish name; the allergen list comes from the menu data, not the photo. The route shown during delivery is a simulation without GPS. Cart quantities, approvals and cancellation can be controlled without voice.
 
 ## Test token and remote MCP
 
