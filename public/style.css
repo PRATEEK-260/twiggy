@@ -13,6 +13,7 @@ button:active:not(:disabled){transform:scale(.97)}
 :focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:12px}
 #panel :focus-visible{outline-color:#fff}
 svg{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+svg text{stroke:none}
 
 header{grid-area:1/1;display:flex;align-items:center;gap:28px;padding:0 clamp(24px,4.5vw,72px);height:80px}
 .brand{font-size:33px;font-weight:800;font-stretch:118%;letter-spacing:-.035em}

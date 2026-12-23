@@ -267,6 +267,8 @@ function render(cart) {
   lastCart = cart;
   $('#count').textContent = n;
   $('#share').hidden = !some;
+  // A finished order makes way for the next one.
+  if (some && $('#tracking').dataset.over) $('#tracking').hidden = true;
   // After ordering, the food stays on the table until it is delivered.
   const coming = !some && ordered;
   $('#from').textContent = some ? 'From ' + cart.restaurant : coming ? 'Ordered from ' + ordered.restaurant : idea ? 'Nothing here yet. How about this?' : 'It’s empty. Dishes you pick land here.';
@@ -380,9 +382,11 @@ async function track(order) {
     const text = (progress[o.status] || (r => r + ': ' + o.status.replaceAll('_', ' ').toLowerCase()))(o.restaurant);
     if ($('#status').textContent !== text || $('#status').dataset.id !== o.order_id) {
       $('#status').dataset.id = o.order_id;
-      $('#tracking').hidden = false;
       const stage =
           ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'].indexOf(o.status);
+      const over = stage < 0 || stage > 3;
+      $('#tracking').dataset.over = over ? 'yes' : '';
+      $('#tracking').hidden = over && !!lastCart?.items.length;
       updateRoute(o, stage);
       $('progress').hidden = stage < 0;
       $('progress').value = Math.max(0, stage);
