@@ -222,7 +222,6 @@ export async function runAgent({message, talk, screen, focus, limits, cart, etas
       } catch (e) {
         result = {error: e instanceof z.ZodError ? 'Invalid arguments: ' + e.issues.map(i => i.path.join('.') + ' ' + i.message).join('; ').slice(0, 200) :
                                                    String(e.message).slice(0, 300)};
-        if (/^Blocked/.test(result.error)) send({blocked: result.error});
       }
       debug(current.model, c.function.name, c.function.arguments, '->', result.error || JSON.stringify(result).length + ' chars');
       done.push({tool: c.function.name, result});

@@ -149,6 +149,32 @@ export function partyOf(m) {
       m.match(/\b(do|teen|chaa?r|paanch|[2-9]|1\d) (?:logo?n?|people|persons|friends) (?:ke liye|k liye|ka|hain|hai)\b/);
   return x ? counts[x[1]] || Number(x[1]) : null;
 }
+// One short line per tool result for the trace.
+const many = (n, one, more = one + 's') => n + ' ' + (n === 1 ? one : more);
+function outcome(name, r) {
+  if (name === 'search_restaurants')
+    return r.restaurants.length ? many(r.restaurants.reduce((n, x) => n + x.matches.length + (x.more_matches || 0), 0), 'dish', 'dishes') +
+        ' at ' + many(r.restaurants.length, 'place') : 'Nothing found';
+  if (name === 'get_menu') return r.menu.length ? many(r.menu.length, 'dish', 'dishes') : 'Nothing found';
+  if (r.status) return r.status.replaceAll('_', ' ').toLowerCase();
+  return r.items.length ? many(r.items.reduce((n, d) => n + d.quantity, 0), 'item') + ', ₹' + r.total : 'Empty';
+}
+// "My usual" is the order made most often; "repeat" and "reorder" mean the latest one.
+const wantsUsual = m => /\b(?:usual(?! budget)|repeat|reorder)\b/.test(m) &&
+    !/\b(?:not|no|dont|except|other than|instead of|different|bored|unusual)\b/.test(m);
+function pastOrder(m, orders, city) {
+  const local = catalog.filter(r => norm(r.city) === norm(city));
+  const kept = orders.filter(o => !o.cancelled && o.items.every(d => items.has(d.id)));
+  // Two places can share a name, so the ones this user has ordered from come first.
+  const place = findRestaurant(m, local.filter(r => kept.some(o => items.get(o.items[0].id).r.id === r.id))) || findRestaurant(m, local);
+  const from = place ? kept.filter(o => items.get(o.items[0].id).r.id === place.id) : kept;
+  const key = o => o.items.map(d => d.id + 'x' + d.quantity).sort().join();
+  const times = new Map();
+  for (const o of from) times.set(key(o), (times.get(key(o)) || 0) + 1);
+  // Orders are newest first and the sort is stable, so a tie goes to the latest.
+  const order = /usual/.test(m) ? [...from].sort((a, b) => times.get(key(b)) - times.get(key(a)))[0] : from[0];
+  return {order, place, any: kept.length > 0};
+}
 const plain = t => norm(t || '').replace(/[^a-z0-9 ]+/g, ' ').trim();
 // False when a dish name has a word the user asked to leave out.
 const allowed = (d, avoid) => !(avoid || []).some(w => tokens(d.name).includes(w));
@@ -159,8 +185,17 @@ async function respond(message, auth, port, state, send, given = null, translate
     const {max_price, ...shown} = args;
     send({tool: name, args: max_price >= 100000 ? shown : args});
     const result = await client.callTool({name, arguments: args});
-    if (result.isError) throw Error(result.content[0].text);
-    return result.structuredContent;
+    if (result.isError) {
+      const error = result.content[0].text;
+      send(/^Blocked/.test(error) ? {blocked: error} : {found: 'Not done'});
+      throw Error(error);
+    }
+    const r = result.structuredContent;
+    send({found: outcome(name, r)});
+    // A search for a named dish that the diet or allergies rule out is a block too.
+    const rule = args.query && r.note?.match(/(?:unsafe for this user|allergen limits): (.+?)\. Tell the user/);
+    if (rule) send({blocked: 'Blocked: ' + rule[1]});
+    return r;
   }
   try {
     let m = fixTypos(norm(message))
@@ -416,6 +451,29 @@ async function respond(message, auth, port, state, send, given = null, translate
     if (!given && partyOf(m)) state(u => {u.party = {n: partyOf(m), expires: Date.now() + 1800000}});
     if (/^(preview|checkout|view cart|show cart|place order)$/.test(m))
       return cart.items.length ? await preview() : 'Your cart is empty. What would you like?';
+    if (!given && wantsUsual(m)) {
+      const {order, place, any} = pastOrder(m, orders, profile.city);
+      if (!order) return place && any ? 'You have not ordered from ' + place.name + ' yet. What would you like from there?' :
+                                        'No previous order yet. What would you like?';
+      const home = items.get(order.items[0].id).r;
+      if (cart.items.length && cart.items[0].restaurant_id !== home.id)
+        return 'Your usual is from ' + home.name + ', but your table has food from ' + cart.restaurant + '. Clear it first, then ask again.';
+      // Limits said now count; the rules of the profile are checked again on every dish.
+      state(u => {u.filters = stated(m, false, false)});
+      const done = [];
+      try {
+        for (const d of order.items) {
+          await call('add_to_cart', {dish_id: d.id, quantity: d.quantity});
+          done.push(d);
+        }
+      } catch (e) {
+        // All of it or none of it.
+        const had = new Map(cart.items.map(d => [d.id, d.quantity]));
+        for (const d of order.items) await call('add_to_cart', {dish_id: d.id, quantity: had.get(d.id) || 0, set: true}).catch(() => {});
+        return 'I can’t bring your usual this time. ' + e.message.replace(/^Blocked: /, '').replace(/ \(profile\)$/, ', and your profile rules that out') + '. What would you like instead?';
+      }
+      return 'Your usual from ' + home.name + '.\n' + await preview();
+    }
     const ctx = state(current);
     const next =
         ctx && ctx.ids.length > 1 && /^(?:something else|anything else|another option|show me another|next one)$/.test(m);
@@ -467,13 +525,13 @@ async function respond(message, auth, port, state, send, given = null, translate
       return (moving ? 'One restaurant per order, so this is instead of ' + moving.name.replace(/ \(.*\)$/, '') + '. ' : '') +
           await preview();
     }
-    if (!given && !translate && agentModels().length && !/usual|repeat/.test(m) &&
+    if (!given && !translate && agentModels().length &&
         (process.env.GENIE_AGENT !== 'unclear' || !clear(m, profile.city))) {
       const answer = await agentTurn(cart, ctx);
       if (answer) return answer;
     }
     let proposal = given?.proposal, unsure = false;
-    if (!given && !/usual|repeat/.test(m) && (translate || !clear(m, profile.city))) {
+    if (!given && (translate || !clear(m, profile.city))) {
       try {
         const u = state(u => u);
         proposal = await plan(message, cart, [], fetch, process.env, {
@@ -732,10 +790,6 @@ async function respond(message, auth, port, state, send, given = null, translate
                         .filter(Boolean);
       return [...new Set(found)].join(' ') || undefined;
     }
-    const usual = /usual|repeat/.test(m) ?
-        orders.find(o => !o.cancelled && items.has(o.items[0]?.id))?.items[0] :
-        null;
-    if (/usual|repeat/.test(m) && !usual) return 'No previous order yet. What would you like?';
     const local = catalog.filter(r => norm(r.city) === norm(profile.city));
     const named = findRestaurant(proposal?.restaurant || m, local) ||
         (proposal?.restaurant ? null : findRestaurant(m, local));
@@ -747,7 +801,7 @@ async function respond(message, auth, port, state, send, given = null, translate
     const requestedDish = target.match(/\b(?:chicken|paneer|egg|mutton) biryanis?\b/)
                               ?.[0]
                               .replace(/biryanis?$/, 'biryani');
-    const wanted = usual?.name || requestedDish || names.find(n => target.includes(n)) ||
+    const wanted = requestedDish || names.find(n => target.includes(n)) ||
         proposal?.dish || proposal?.filters?.query ||
         foodWords(target);
     // "non veg" or "non-veg food" is a kind of dish, not a dish name.
@@ -821,7 +875,7 @@ async function respond(message, auth, port, state, send, given = null, translate
       u.filters = f;
     });
     if (!query && !swap && !action && !wantsMeat && !cuisine && !near && !noRoots && !/\blight\b/.test(m) && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
-        !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|usual|show me|options/.test(
+        !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|show me|options/.test(
             m))
       return unsure ? 'I did not catch that. Try something short, like “3”, “something cheaper”, “no chicken” or a dish name.' : LOST;
     // Something new was asked: only now does the previous suggestion stop applying.
@@ -837,8 +891,7 @@ async function respond(message, auth, port, state, send, given = null, translate
         target.slice(0, target.indexOf(query))
             .match(/\b(one|two|three|four|ek|do|teen|\d+)\s*$/)
             ?.[1];
-    const quantity = usual?.quantity ||
-        ({one: 1, two: 2, three: 3, four: 4, ek: 1, do: 2, teen: 3})[servings] ||
+    const quantity = ({one: 1, two: 2, three: 3, four: 4, ek: 1, do: 2, teen: 3})[servings] ||
         Number(servings) || ({one: 1, two: 2, three: 3, four: 4})[portions] || Number(portions) ||
         proposal?.quantity ||
         (swap ? old.quantity :
@@ -862,7 +915,7 @@ async function respond(message, auth, port, state, send, given = null, translate
     const spent = suggesting ? 0 : cart.total - (swap ? old.quantity * old.price : 0);
     const room = cap => Math.max(0, Math.floor(Math.min(cap, 1e6) - spent) / quantity);
     const hard = f.max_price ?? Infinity;
-    const rid = usual?.restaurant_id || named?.id ||
+    const rid = named?.id ||
         // "non veg" after an unordered pick means a different meal, so look everywhere.
         (wantsMeat && cart.items.length === 1 ? null : cart.items[0]?.restaurant_id);
     async function find(cap) {
@@ -884,13 +937,13 @@ async function respond(message, auth, port, state, send, given = null, translate
       }
       if (near)
         options.sort((a, b) => Math.abs(a.price - near[1]) - Math.abs(b.price - near[1]));
-      return options.filter(x => allowed(x, avoid) && (!swap || x.id !== old.id) && (!usual || x.id === usual.id));
+      return options.filter(x => allowed(x, avoid) && (!swap || x.id !== old.id));
     }
     let options = await find(Math.min(profile.budget, hard));
     if (!options.length && hard > profile.budget)
       options = (await find(hard)).sort((a, b) => a.price - b.price);
     // "non veg biryani" means the dish, not any dish from a place called Biryani Express.
-    if (wantsMeat && query && !usual) options = options.filter(d => matchesAll(query, d.name));
+    if (wantsMeat && query) options = options.filter(d => matchesAll(query, d.name));
     // No non-veg dish fits: show what does, and say so. Nothing is added to the cart.
     if (!options.length && wantsMeat && !swap) {
       const {nonveg_only: _, ...rest} = f;

@@ -324,6 +324,27 @@ const progress = {
   OUT_FOR_DELIVERY: r => 'Your food from ' + r + ' is on its way', DELIVERED: r => 'Delivered from ' + r + '. Enjoy!',
   CANCELLED: r => 'Your order from ' + r + ' is cancelled'
 };
+// The same progress inside the chat, one card per order.
+const stops = ['Placed', 'Accepted', 'Cooking', 'On its way', 'Delivered'];
+function journey(o, stage, text) {
+  let card = [...thread.querySelectorAll('.journey')].find(el => el.dataset.id === o.order_id);
+  if (!card) {
+    // A page opened after the order ended has nothing to follow.
+    if (stage < 0 || stage > 3) return;
+    card = add(thread, 'div', '', 'journey');
+    card.dataset.id = o.order_id;
+    add(card, 'b', '');
+    const line = add(card, 'ol', '');
+    for (const s of stops) add(line, 'li', s);
+  }
+  card.classList.toggle('over', stage < 0);
+  card.style.setProperty('--at', Math.max(0, stage) / 4);
+  card.firstChild.textContent = text;
+  card.querySelectorAll('li').forEach((li, i) => {
+    li.classList.toggle('past', i <= stage);
+    li.toggleAttribute('aria-current', i === stage);
+  });
+}
 async function track(order) {
   tracking = order.order_id;
   await stream(await request('events', undefined, 'GET'), o => {
@@ -342,7 +363,7 @@ async function track(order) {
       ordered = stage >= 0 && stage < 4 ? o : null;
       if (!lastCart?.items.length) render(lastCart);
       if (!Number($('#count').textContent)) $('#bag').textContent = 'See your order’s progress';
-      if (o.status !== 'PLACED') add(thread, 'p', text, 'note');
+      journey(o, stage, text);
       log.scrollTop = log.scrollHeight;
     }
   });
@@ -364,7 +385,7 @@ const plainError = m => {
   const cap = m.match(/over your requested limit of (₹\d+)/);
   return cap ? 'That goes over the ' + cap[1] + ' limit you gave me, so I left your table as it was.' : m.replace(/^Blocked: /, 'I can’t add that: ').replace(/ \(profile\)$/, ', and your profile rules it out.');
 };
-// Tool calls in plain words. The exact calls stay under "Show tool calls".
+// Tool calls in plain words. Every call and its result stays under "Show tool calls".
 function stepText(tool, a = {}) {
   if (tool === 'search_restaurants') {
     const cap = a.max_price && (String(a.max_price).endsWith('9') ? 'under ₹' + (a.max_price + 1) : 'up to ₹' + a.max_price);
@@ -375,6 +396,17 @@ function stepText(tool, a = {}) {
           preview_order: 'Checking the total and address', place_order: 'Placing your order', track_order: 'Checking your order',
           cancel_order: 'Cancelling your order'}[tool];
 }
+// Arguments as a person would say them. Anything without a phrase here is shown as it is.
+const phrases = {
+  query: v => '“' + v + '”', cuisine: v => v, max_price: v => 'up to ₹' + v, min_price: v => 'from ₹' + v, max_eta: v => 'within ' + v + ' min',
+  min_spice: v => 'spice ' + v + ' or more', max_spice: v => 'spice ' + v + ' or less', min_rating: v => 'rated ' + v + ' or more',
+  diet: v => ({veg: 'vegetarian', nonveg: ''})[v] ?? v, veg: v => v ? 'vegetarian' : '', nonveg_only: v => v ? 'non-veg only' : '',
+  exclude_allergens: v => v.length ? 'no ' + v.join(', ').replaceAll('_', ' ') : '', sort: v => ({rating: 'best rated first', eta: 'fastest first', price: 'cheapest first'})[v],
+  limit: () => '', dish_id: v => 'dish ' + v, restaurant_id: v => 'restaurant ' + v, replace_dish_id: v => 'instead of ' + v,
+  quantity: (v, a) => a.set ? 'make it ' + v : v + ' more', set: () => '', confirmation_id: () => 'with your approval', user_said: () => '',
+  confirm_high_value: v => v ? 'approved twice' : '', order_id: () => ''
+};
+const spelled = (a = {}) => Object.entries(a).map(([k, v]) => phrases[k] ? phrases[k](v, a) : k.replaceAll('_', ' ') + ' ' + v).filter(Boolean).join(', ');
 // The preview sentence becomes the ticket below it, so only the rest is shown as text.
 const previewLine = /\d+ × [^\n]* min to [^\n]*?\. (?=Total|Orders|Place|[A-Z₹])/;
 const cleaned = (text, listed) => (listed ? text.replace(/^\d+\. .*(?:\n|$)/gm, '') : text).trim();
@@ -410,7 +442,7 @@ async function ask(message, label = message) {
   add(thread, 'article', label, 'user');
   showFocus(null);
   const turn = add(thread, 'div', '', 'turn');
-  let reply, trace, focus, steps, listed = false, raw = '', calls = 0;
+  let reply, trace, line, focus, steps, listed = false, raw = '', calls = 0;
   const settle = () => {
     const li = steps?.lastChild;
     if (!li || li.classList.contains('done')) return;
@@ -428,7 +460,9 @@ async function ask(message, label = message) {
       }
       if (e.tool || e.blocked) {
         const text = e.blocked ? e.blocked.replace(/ \(profile\)$/, '').slice(0, 120) : stepText(e.tool, e.args);
-        const now = text && steps?.lastChild?.dataset.step !== text;
+        // Genie may search twice for the same dish; one line about why it was stopped is enough.
+        const now = text && steps?.lastChild?.dataset.step !== text &&
+            !(e.blocked && [...steps?.children || []].some(li => li.dataset.step === text));
         if (now) settle();
         if (now) {
           if (!steps) {
@@ -444,10 +478,12 @@ async function ask(message, label = message) {
           add(trace, 'summary', '');
         }
         trace.firstChild.textContent = 'Show ' + ++calls + ' tool ' + (calls === 1 ? 'call' : 'calls');
-        const d = add(trace, 'div', '');
-        add(d, 'b', e.tool.replaceAll('_', ' ') + ' ');
-        add(d, 'code', JSON.stringify(e.args, (k, v) => k === 'confirmation_id' ? '[private]' : v));
+        line = add(trace, 'div', '', 'call');
+        add(line, 'code', e.tool);
+        add(line, 'span', spelled(e.args));
       }
+      if (e.found && line) add(line, 'b', e.found);
+      if (e.blocked && line) add(line, 'b', e.blocked.replace(/ \(profile\)$/, ''), 'stop');
       if (e.cart) render(e.cart);
       if (e.order) {
         render();
@@ -686,9 +722,9 @@ async function setDown(dish_id, li) {
 }
 async function picks() {
   const data = await (await request('picks', undefined, 'GET')).json();
-  $('#picksTitle').textContent = data.morning ? 'Good for breakfast' : 'Good near you right now';
+  $('#picksTitle').textContent = data.title;
   $('#engine').textContent =
-      (data.model ? 'AI model on. ' : '') + 'Demo checkout, no real charges. Food photos are illustrative.';
+      (data.model ? 'AI model on. ' : '') + 'Demo checkout, no real charges. Food photos are illustrative.' + (data.weather ? ' Weather by Open-Meteo.' : '');
   cards($('#picks'), data.picks);
   if (data.group && !poll) watchGroup();
 }

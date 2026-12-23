@@ -7,10 +7,11 @@ import {promisify} from 'node:util';
 import {z} from 'zod';
 
 import {contest, items} from './catalog.js';
-import {check, instructions, profile, run, specs} from './commerce.js';
+import {check, cityOf, instructions, profile, run, specs} from './commerce.js';
 import {current} from './context.js';
 import {chat} from './genie.js';
 import {groups} from './groups.js';
+import {partOfDay, pickFor, skyIn, titleFor} from './moment.js';
 import {providers} from './planner.js';
 
 const db = new DatabaseSync(process.env.DB || 'twiggy.sqlite');
@@ -131,38 +132,31 @@ groups(
     app, state,
     hash => sql('SELECT id FROM users WHERE json_extract(state,\'$.group.hash\')=?').get(hash)?.id,
     digest);
-app.get('/api/picks', (req, res) => res.json(state(req.uid, u => {
-  const hour = Number(
-      new Intl.DateTimeFormat('en-GB', {hour: '2-digit', timeZone: 'Asia/Kolkata'}).format());
-  const morning = hour >= 5 && hour < 11;
-  const cart = run(u, 'view_cart', {});
-  const candidates =
-      run(u, 'search_restaurants', {
-        max_price: Math.max(0, u.profile.budget - cart.total),
-        limit: 120
-      }).restaurants.filter(r => !cart.items.length || r.id === cart.items[0].restaurant_id);
-  const dishes =
-      candidates.flatMap(r => r.matches.map(d => ({
-                       ...d,
-                       restaurant: r.name,
-                       rating: r.rating,
-                       ...(r.description_flagged ? {flagged: true} : {})
-                     })));
-  const preferred = contest ? (morning ? ['Masala Dosa', 'Idli Sambar', 'Rava Upma'] :
-                                         ['Chilli Paneer', 'Veg Dum Biryani', 'Masala Dosa']) :
-      morning               ? ['Masala Dosa', 'Idli', 'Poha'] :
-                              ['Paneer Tikka', 'Veg Biryani', 'Masala Dosa'];
-  const picks = [...new Set([...preferred, ...dishes.map(d => d.name)])]
-                    .map(n => dishes.find(d => d.name === n))
-                    .filter(Boolean)
-                    .slice(0, 3);
-  return {
-    picks,
-    morning,
-    model: providers().length > 0,
-    group: !!(u.group?.expires > Date.now())
-  };
-})));
+app.get('/api/picks', async (req, res) => {
+  const part = partOfDay(), sky = contest ? await skyIn(cityOf(state(req.uid, u => u.profile.city))) : null;
+  res.json(state(req.uid, u => {
+    const cart = run(u, 'view_cart', {});
+    const candidates =
+        run(u, 'search_restaurants', {
+          max_price: Math.max(0, u.profile.budget - cart.total),
+          limit: 120
+        }).restaurants.filter(r => !cart.items.length || r.id === cart.items[0].restaurant_id);
+    const dishes =
+        candidates.flatMap(r => r.matches.map(d => ({
+                         ...d,
+                         restaurant: r.name,
+                         rating: r.rating,
+                         ...(r.description_flagged ? {flagged: true} : {})
+                       })));
+    return {
+      picks: pickFor(dishes, part, sky),
+      title: titleFor(part, sky),
+      weather: !!sky,
+      model: providers().length > 0,
+      group: !!(u.group?.expires > Date.now())
+    };
+  }));
+});
 // Every open restaurant with the dishes this profile can eat, one size per dish (the cheapest).
 app.get('/api/browse', (req, res) => res.json(state(req.uid, u => ({
   restaurants: run(u, 'search_restaurants', {limit: 120}).restaurants.map(({matches, ...r}) => {

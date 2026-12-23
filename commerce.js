@@ -170,6 +170,11 @@ const diets = {
   veg: ['veg', 'jain'],
   eggetarian: ['veg', 'jain', 'eggetarian']
 };
+// The catalogue's name for a city, whatever the profile calls it.
+export function cityOf(name) {
+  const city = norm(name).replace('bangalore', 'bengaluru').replace('new delhi', 'delhi');
+  return Object.keys(cities).find(c => norm(c) === city) || name;
+}
 // Reason a dish is not allowed for a person, or null when it is safe.
 export function why(d, p) {
   if (diets[p.diet] && !diets[p.diet].includes(d.diet))
@@ -181,7 +186,7 @@ export function why(d, p) {
 export const safe = (d, p) => !why(d, p);
 export function run(u, name, input) {
   const a = z.strictObject(specs[name][1]).parse(input), p = u.profile;
-  const city = norm(p.city).replace('bangalore', 'bengaluru').replace('new delhi', 'delhi');
+  const city = norm(cityOf(p.city));
   const local = r => r.open && norm(r.city) === city;
   function make(r, d, quantity = 1) {
     const center = cities[r.city] || [r.lat, r.lon];
@@ -307,7 +312,10 @@ export function run(u, name, input) {
     const extra = {diet: a.diet || 'nonveg', allergens: a.exclude_allergens || []};
     const fit = pool.filter(d => !why(d, p) && !why(d, extra) && (!a.veg || ['veg', 'jain'].includes(d.diet)) &&
                                  (!a.nonveg_only || d.diet === 'nonveg'));
-    if (!fit.length) return 'Every ' + what + ' dish breaks the requested diet or allergen limits.' + tail;
+    if (!fit.length) {
+      const broken = pool.map(d => why(d, extra)).find(Boolean);
+      return 'Every ' + what + ' dish breaks the requested diet or allergen limits' + (broken ? ': ' + broken : '') + '.' + tail;
+    }
     const limits = [];
     const low = Math.min(...fit.map(d => d.price)), fast = Math.min(...fit.map(d => d.eta));
     const hot = Math.max(...fit.map(d => d.spice)), mild = Math.min(...fit.map(d => d.spice));

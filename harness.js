@@ -5,6 +5,7 @@ import {Duplex} from 'node:stream';
 
 process.env.IN_PROCESS = '1';
 process.env.DB = ':memory:';
+process.env.WEATHER ??= '0';
 const {app} = await import('./server.js');
 const server = http.createServer(app);
 // Model providers are real hosts; only localhost goes to the in-memory server.
