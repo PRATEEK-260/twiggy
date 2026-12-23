@@ -557,19 +557,6 @@ $('#voice').onclick = function startVoice() {
   };
   rec.start();
 };
-if (token) {
-  const p = profile = await (await request('profile', undefined, 'GET')).json();
-  $('#profile').textContent = 'Profile';
-  $('#places').hidden = false;
-  const diet = {veg: 'Veg', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-veg'}[p.diet] || p.diet;
-  $('#diet').textContent = [diet, ...p.allergens.map(a => 'no ' + a.replaceAll('_', ' '))].join(', ') + ', ₹' + p.budget + ' budget, ';
-  $('#location').textContent = p.city;
-  for (const k of Object.keys(p))
-    if (form.elements[k]) form.elements[k].value = p[k];
-  render(await (await request('view_cart', {})).json());
-  // Dishes already in the cart are simply there; ones added from now on arrive with motion.
-  laid = true;
-}
 function cards(box, dishes, numbered = false) {
   box.replaceChildren();
   if (!dishes.length) add(box, 'p', 'No more matches within your budget. Try changing what is on your table.');
@@ -775,85 +762,6 @@ $('#share').onclick = async () => {
 };
 $('#cancel').onclick = () => ask('cancel my order');
 const invite = new URLSearchParams(location.hash.slice(1)).get('join');
-if (token) {
-  await picks();
-  if (!invite) {
-    const saved = await (await request('context', undefined, 'GET')).json();
-    if (saved.suggestions) {
-      viewChat(true);
-      add(thread, 'p',
-          saved.focus ? 'Last time Genie suggested ' + saved.focus : 'Your last suggestions', 'note');
-      cards(add(thread, 'div', '', 'cards'), saved.suggestions);
-      showFocus(saved.focus);
-    }
-  }
-  if (invite) {
-    $('#guest').hidden = false;
-    try {
-      const {menu} = await (await request('group/menu', {invite})).json();
-      for (const d of menu) {
-        const b = add($('#menu'), 'button', d.name + ' · ₹' + d.price + '  +');
-        b.onclick = async () => {
-          b.disabled = true;
-          try {
-            await request('group/add', {invite, dish_id: d.id});
-            b.textContent = d.name + ' added ✓'
-          } catch (e) {
-            b.textContent = e.message
-          } finally {
-            b.disabled = false
-          }
-        };
-      }
-      if (mobile()) panel(true);
-      $('#guest').scrollIntoView();
-    } catch (e) {
-      add($('#menu'), 'p', e.message)
-    }
-  }
-  if (sessionStorage.draft) {
-    $('#message').value = sessionStorage.draft;
-    delete sessionStorage.draft
-  }
-  const latest = await fetch('/api/track_order', {
-    method: 'POST',
-    headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
-    body: '{}'
-  });
-  if (latest.ok) track(await latest.json());
-} else {
-  cards($('#picks'), ['Chilli Paneer', 'Masala Dosa', 'Veg Dum Biryani'].map(name => ({name})));
-  if (invite) account('signup');
-}
-
-// Example orders type themselves in the empty chat box until the user starts typing.
-if (!calm) {
-  const box = $('#message'), examples = ['kuch meetha chahiye, 150 ke andar', 'spicy dinner under ₹300, no peanuts', 'biryani for two, jaldi', 'something light, here in 20 minutes'];
-  let i = 0, n = 0, wait = 8;
-  const timer = setInterval(() => {
-    if (box.value || !$('#welcome') || $('#welcome').hidden) {
-      box.placeholder = $('#welcome').hidden ? 'Message Genie' : 'Type your message';
-      n = 0;
-      return;
-    }
-    if (wait-- > 0) return;
-    const text = examples[i];
-    if (++n <= text.length) {
-      box.placeholder = text.slice(0, n) + '|';
-      wait = 0;
-    } else {
-      box.placeholder = text;
-      wait = 32;
-      n = 0;
-      i = (i + 1) % examples.length;
-    }
-  }, 60);
-  box.addEventListener('input', () => {
-    clearInterval(timer);
-    box.placeholder = 'Message Genie';
-  }, {once: true});
-}
-
 // Connect: a key for the user's own assistant, setup steps, and a table that follows what it does.
 let assistant = 'claude', copyCount = 0;
 const endpoint = location.origin + '/mcp', hidden = 'your-key';
@@ -958,5 +866,97 @@ function follow() {
       // Try again on the next round.
     }
   }, 2500);
+}
+// Start-up comes last: it waits for the server, and every button above must already work.
+if (token) {
+  const p = profile = await (await request('profile', undefined, 'GET')).json();
+  $('#profile').textContent = 'Profile';
+  $('#places').hidden = false;
+  const diet = {veg: 'Veg', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-veg'}[p.diet] || p.diet;
+  $('#diet').textContent = [diet, ...p.allergens.map(a => 'no ' + a.replaceAll('_', ' '))].join(', ') + ', ₹' + p.budget + ' budget, ';
+  $('#location').textContent = p.city;
+  for (const k of Object.keys(p))
+    if (form.elements[k]) form.elements[k].value = p[k];
+  render(await (await request('view_cart', {})).json());
+  // Dishes already in the cart are simply there; ones added from now on arrive with motion.
+  laid = true;
+}
+if (token) {
+  await picks();
+  if (!invite) {
+    const saved = await (await request('context', undefined, 'GET')).json();
+    if (saved.suggestions) {
+      viewChat(true);
+      add(thread, 'p',
+          saved.focus ? 'Last time Genie suggested ' + saved.focus : 'Your last suggestions', 'note');
+      cards(add(thread, 'div', '', 'cards'), saved.suggestions);
+      showFocus(saved.focus);
+    }
+  }
+  if (invite) {
+    $('#guest').hidden = false;
+    try {
+      const {menu} = await (await request('group/menu', {invite})).json();
+      for (const d of menu) {
+        const b = add($('#menu'), 'button', d.name + ' · ₹' + d.price + '  +');
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await request('group/add', {invite, dish_id: d.id});
+            b.textContent = d.name + ' added ✓'
+          } catch (e) {
+            b.textContent = e.message
+          } finally {
+            b.disabled = false
+          }
+        };
+      }
+      if (mobile()) panel(true);
+      $('#guest').scrollIntoView();
+    } catch (e) {
+      add($('#menu'), 'p', e.message)
+    }
+  }
+  if (sessionStorage.draft) {
+    $('#message').value = sessionStorage.draft;
+    delete sessionStorage.draft
+  }
+  const latest = await fetch('/api/track_order', {
+    method: 'POST',
+    headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+    body: '{}'
+  });
+  if (latest.ok) track(await latest.json());
+} else {
+  cards($('#picks'), ['Chilli Paneer', 'Masala Dosa', 'Veg Dum Biryani'].map(name => ({name})));
+  if (invite) account('signup');
+}
+
+// Example orders type themselves in the empty chat box until the user starts typing.
+if (!calm) {
+  const box = $('#message'), examples = ['kuch meetha chahiye, 150 ke andar', 'spicy dinner under ₹300, no peanuts', 'biryani for two, jaldi', 'something light, here in 20 minutes'];
+  let i = 0, n = 0, wait = 8;
+  const timer = setInterval(() => {
+    if (box.value || !$('#welcome') || $('#welcome').hidden) {
+      box.placeholder = $('#welcome').hidden ? 'Message Genie' : 'Type your message';
+      n = 0;
+      return;
+    }
+    if (wait-- > 0) return;
+    const text = examples[i];
+    if (++n <= text.length) {
+      box.placeholder = text.slice(0, n) + '|';
+      wait = 0;
+    } else {
+      box.placeholder = text;
+      wait = 32;
+      n = 0;
+      i = (i + 1) % examples.length;
+    }
+  }, 60);
+  box.addEventListener('input', () => {
+    clearInterval(timer);
+    box.placeholder = 'Message Genie';
+  }, {once: true});
 }
 if (token && sessionStorage.assistantKey) follow();
