@@ -148,8 +148,11 @@ app.get('/api/picks', async (req, res) => {
                          rating: r.rating,
                          ...(r.description_flagged ? {flagged: true} : {})
                        })));
+    // The fourth is the idea shown on the empty table.
+    const [a, b, c, idea] = pickFor(dishes, part, sky, 4);
     return {
-      picks: pickFor(dishes, part, sky),
+      picks: [a, b, c].filter(Boolean),
+      idea,
       title: titleFor(part, sky),
       weather: !!sky,
       model: providers().length > 0,

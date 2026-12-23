@@ -19,12 +19,12 @@ export function partOfDay(date = new Date()) {
   return Object.keys(parts).findLast(k => hour >= parts[k].from) || 'late';
 }
 export const titleFor = (part, sky) => 'Good for ' + (sky ? 'a ' + skies[sky].word + ' ' + parts[part].mood : parts[part].title);
-// Three different dishes: one for the weather when it matters, the rest for the time of day.
-export function pickFor(dishes, part, sky) {
+// Different dishes: one for the weather when it matters, the rest for the time of day.
+export function pickFor(dishes, part, sky, count = 3) {
   const base = d => d.name.replace(/ \(.*\)$/, '');
   const take = names => names.map(n => dishes.find(d => base(d) === n)).filter(Boolean);
   const all = [...take(sky ? skies[sky].dishes : []).slice(0, 1), ...take(parts[part].dishes), ...dishes];
-  return [...new Map(all.map(d => [base(d), d])).values()].slice(0, 3);
+  return [...new Map(all.map(d => [base(d), d])).values()].slice(0, count);
 }
 // WMO weather codes: 51-67 drizzle and rain, 80-82 showers, 95-99 thunderstorms.
 export function skyOf({temperature_2m: t, weather_code: c}) {

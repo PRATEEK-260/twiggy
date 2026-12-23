@@ -130,22 +130,28 @@ $('#connect').onclick = $('#connectLink').onclick = () => {
   recipe();
 };
 $('#demo').hidden = !!token;
+// A visitor without an account gets a demo one, on the spot and without losing the page.
+let arriving;
+const guest = () => arriving ??= (async () => {
+  const res = await request('eval/token', {
+    city: 'Bengaluru',
+    address: 'Demo address, Bengaluru',
+    budget: 500,
+    diet: 'veg',
+    allergens: []
+  });
+  token = sessionStorage.token = (await res.json()).token;
+  await enter();
+})().finally(() => { arriving = null; });
 $('#demo').onclick = async () => {
   $('#demo').disabled = true;
   try {
-    const res = await request('eval/token', {
-      city: 'Bengaluru',
-      address: 'Demo address, Bengaluru',
-      budget: 500,
-      diet: 'veg',
-      allergens: []
-    });
-    sessionStorage.token = (await res.json()).token;
-    location.reload();
+    await guest();
   } catch {
-    $('#demo').disabled = false;
     $('#engine').textContent = 'Demo unavailable. Please try again.';
     $('#demo').textContent = 'Retry demo'
+  } finally {
+    $('#demo').disabled = false;
   }
 };
 function working(active) {
@@ -172,6 +178,8 @@ const seats = {
   4: [[28, 26, 52], [72, 25, 48], [30, 72, 48], [74, 70, 50]],
   5: [[26, 22, 44], [71, 20, 42], [48, 50, 44], [22, 77, 40], [76, 76, 42]]
 };
+// One dish suggested while the table is empty; the server picks it for signed-in users.
+let idea = token ? null : {name: 'Pav Bhaji'};
 const rings = [[42, 32, 72], [74, 74, 50]];
 let laid = false;
 // A bowl travels from where it was tapped to its seat, with the same motion as the Browse rows.
@@ -221,9 +229,12 @@ function layTable(items = []) {
   const table = $('#plates'), all = items.flatMap(d => Array.from({length: d.quantity}, (_, n) => ({key: d.id + '#' + n, name: d.name})));
   // With many plates, show every dish once before repeating any.
   const shown = [...all].sort((a, b) => a.key.split('#')[1] - b.key.split('#')[1]).slice(0, 5);
-  for (const el of table.querySelectorAll('.ring, .more')) el.remove();
+  for (const el of table.querySelectorAll('.ring, .more, .idea')) el.remove();
   for (const el of table.querySelectorAll('img')) if (!shown.some(p => p.key === el.dataset.key)) el.remove();
-  if (!shown.length)
+  if (!shown.length && idea) {
+    const spot = add(table, 'span', '', 'idea');
+    bowl(spot, idea.name);
+  } else if (!shown.length)
     for (const [x, y, w] of rings)
       Object.assign(add(table, 'span', '', 'ring').style, {left: x + '%', top: y + '%', width: w + 'cqmin'});
   const flights = [];
@@ -258,7 +269,7 @@ function render(cart) {
   $('#share').hidden = !some;
   // After ordering, the food stays on the table until it is delivered.
   const coming = !some && ordered;
-  $('#from').textContent = some ? 'From ' + cart.restaurant : coming ? 'Ordered from ' + ordered.restaurant : 'It’s empty. Dishes you pick land here.';
+  $('#from').textContent = some ? 'From ' + cart.restaurant : coming ? 'Ordered from ' + ordered.restaurant : idea ? 'Nothing here yet. How about this?' : 'It’s empty. Dishes you pick land here.';
   layTable(some ? cart.items : coming ? ordered.items : []);
   $('#plates').classList.toggle('coming', !!coming);
   const bag = $('#bag');
@@ -271,8 +282,23 @@ function render(cart) {
   if (!some) $('#invite').replaceChildren();
   box.replaceChildren();
   box.className = some ? '' : 'bare';
-  if (!some)
+  if (!some) {
     add(box, 'span', 'Nothing in your cart', 'empty sr');
+    if (idea && !coming) {
+      const text = add(box, 'div', '', 'cardBody');
+      add(text, 'b', base(idea.name));
+      if (idea.restaurant) add(text, 'small', idea.restaurant + ', rated ' + idea.rating.toFixed(1));
+      if (idea.allergens?.length) add(text, 'small', 'Contains ' + idea.allergens.join(', ').replaceAll('_', ' '));
+      if (idea.price) add(text, 'small', '₹' + idea.price + ', ' + idea.eta + ' min', 'price');
+      const dish = idea;
+      add(box, 'button', 'Put it on my table', 'take').onclick = () => {
+        const img = $('#plates .idea img');
+        lifted = img?.naturalWidth ? {src: img.src, box: img.getBoundingClientRect()} : null;
+        if (dish.id) change(dish.id, undefined, 'Add ' + base(dish.name));
+        else ask('add ' + dish.name.toLowerCase(), 'Add ' + dish.name);
+      };
+    }
+  }
   else {
     for (const item of cart.items) {
       const row = add(box, 'footer', '');
@@ -328,6 +354,7 @@ const progress = {
 const stops = ['Placed', 'Accepted', 'Cooking', 'On its way', 'Delivered'];
 function journey(o, stage, text) {
   let card = [...thread.querySelectorAll('.journey')].find(el => el.dataset.id === o.order_id);
+  const isNew = !card;
   if (!card) {
     // A page opened after the order ended has nothing to follow.
     if (stage < 0 || stage > 3) return;
@@ -344,6 +371,7 @@ function journey(o, stage, text) {
     li.classList.toggle('past', i <= stage);
     li.toggleAttribute('aria-current', i === stage);
   });
+  return isNew;
 }
 async function track(order) {
   tracking = order.order_id;
@@ -363,8 +391,8 @@ async function track(order) {
       ordered = stage >= 0 && stage < 4 ? o : null;
       if (!lastCart?.items.length) render(lastCart);
       if (!Number($('#count').textContent)) $('#bag').textContent = 'See your order’s progress';
-      journey(o, stage, text);
-      log.scrollTop = log.scrollHeight;
+      // Later steps update the card in place and leave the reader where they are.
+      if (journey(o, stage, text)) log.scrollTop = log.scrollHeight;
     }
   });
 }
@@ -377,7 +405,6 @@ function showFocus(name) {
   add(actions, 'button', 'Dish details').onclick = () => ask('Tell me more about it');
   for (const [label, message] of [['Something cheaper', 'something cheaper'], ['Faster delivery', 'something faster'], ['Less spicy', 'something less spicy']])
     add(actions, 'button', label).onclick = () => ask(message, label);
-  log.scrollTop = log.scrollHeight;
 }
 const plainError = m => {
   if (/one restaurant per cart/.test(m))
@@ -430,17 +457,25 @@ function ticket(turn, text) {
   decline.onclick = () => ask('no', 'Not yet');
 }
 async function ask(message, label = message) {
-  if (!token) {
-    sessionStorage.draft = message;
-    return account('signup')
-  }
   if (busy) return;
   working(true);
   panel(false);
   clearApproval();
   viewChat(true);
-  add(thread, 'article', label, 'user');
+  const said = add(thread, 'article', label, 'user');
+  // A long answer is read from its start, so the question stays at the top of the view.
+  const settleView = () => { log.scrollTop += said.getBoundingClientRect().top - log.getBoundingClientRect().top - 10; };
   showFocus(null);
+  if (!token) {
+    try {
+      await guest();
+    } catch {
+      add(thread, 'p', 'Genie can’t be reached right now. Please try again.', 'note');
+      return working(false);
+    }
+    const p = add(thread, 'p', 'You’re on a demo account: veg, ₹500, Bengaluru. ', 'note');
+    add(p, 'button', 'Change it', 'link').onclick = () => account('profile');
+  }
   const turn = add(thread, 'div', '', 'turn');
   let reply, trace, line, focus, steps, listed = false, raw = '', calls = 0;
   const settle = () => {
@@ -455,6 +490,7 @@ async function ask(message, label = message) {
       if (e.notice) add(turn, 'small', e.notice, 'note');
       if (e.suggestions) {
         turn.querySelector('.cards')?.remove();
+        turn.querySelector('.showMore')?.remove();
         listed = e.suggestions.length > 1;
         cards(add(turn, 'div', '', 'cards'), e.suggestions, listed);
       }
@@ -499,14 +535,16 @@ async function ask(message, label = message) {
         const cut = raw.search(/\d+ × /);
         reply.textContent = cleaned(cut >= 0 && /Say yes/.test(raw) ? raw.slice(0, cut) : raw, listed);
       }
-      log.scrollTop = log.scrollHeight;
+      settleView();
     });
     settle();
     if (reply && !reply.textContent) reply.remove();
     if (/Say yes/.test(raw)) ticket(turn, raw);
     if (trace) turn.append(trace);
     if (focus) showFocus(focus);
-    log.scrollTop = log.scrollHeight;
+    settleView();
+    // The yes button is never left below the edge.
+    $('#approval')?.scrollIntoView?.({block: 'nearest'});
     if (spoken && raw && window.speechSynthesis)
       speechSynthesis.speak(new SpeechSynthesisUtterance(raw));
   } catch (err) {
@@ -529,7 +567,7 @@ $('#compose').onsubmit = e => {
   const input = $('#message');
   if (busy || !input.value.trim()) return;
   ask(input.value.trim());
-  if (token) input.value = '';
+  input.value = '';
 };
 $('#preview').onclick = () => ask('preview', 'Review my cart');
 for (const b of document.querySelectorAll('#quick button')) b.onclick = () => ask(b.dataset.prompt);
@@ -559,6 +597,20 @@ $('#voice').onclick = function startVoice() {
 };
 function cards(box, dishes, numbered = false) {
   box.replaceChildren();
+  // A wide screen starts with three; a phone swipes through all of them.
+  const extra = numbered ? dishes.length - 3 : 0;
+  box.classList.toggle('short', extra > 0);
+  if (extra > 0) queueMicrotask(() => {
+    const more = document.createElement('button');
+    more.className = 'showMore';
+    more.textContent = 'Show ' + extra + ' more';
+    more.onclick = () => {
+      box.classList.remove('short');
+      box.children[3].focus();
+      more.remove();
+    };
+    box.after(more);
+  });
   if (!dishes.length) add(box, 'p', 'No more matches within your budget. Try changing what is on your table.');
   dishes.forEach((item, i) => {
     const b = add(box, 'button', '', 'card');
@@ -713,6 +765,8 @@ async function picks() {
   $('#engine').textContent =
       (data.model ? 'AI model on. ' : '') + 'Demo checkout, no real charges. Food photos are illustrative.' + (data.weather ? ' Weather by Open-Meteo.' : '');
   cards($('#picks'), data.picks);
+  idea = data.idea || null;
+  if (!lastCart?.items.length) render(lastCart);
   if (data.group && !poll) watchGroup();
 }
 let poll;
@@ -814,7 +868,7 @@ function recipe() {
       }, 1800);
     };
   }
-  $('#makeKey').textContent = !token ? 'Try the demo first' : key ? 'Make a new key' : 'Make a key';
+  $('#makeKey').textContent = key ? 'Make a new key' : 'Make a key';
   $('#dropKey').hidden = !key;
   $('#keyNote').textContent = key ? 'Your key is ready. It works for 24 hours, on your table only. Don’t share it.' : 'It works for 24 hours, on your table only. Don’t share it.';
   if (!key) $('#link').textContent = '';
@@ -826,8 +880,8 @@ for (const b of document.querySelectorAll('#clients button'))
     recipe();
   };
 $('#makeKey').onclick = async () => {
-  if (!token) return $('#demo').click();
   try {
+    if (!token) await guest();
     sessionStorage.assistantKey = (await (await request('key', {})).json()).key;
     recipe();
     follow();
@@ -868,10 +922,11 @@ function follow() {
   }, 2500);
 }
 // Start-up comes last: it waits for the server, and every button above must already work.
-if (token) {
+async function enter() {
   const p = profile = await (await request('profile', undefined, 'GET')).json();
   $('#profile').textContent = 'Profile';
   $('#places').hidden = false;
+  $('#demo').hidden = true;
   const diet = {veg: 'Veg', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-veg'}[p.diet] || p.diet;
   $('#diet').textContent = [diet, ...p.allergens.map(a => 'no ' + a.replaceAll('_', ' '))].join(', ') + ', ₹' + p.budget + ' budget, ';
   $('#location').textContent = p.city;
@@ -880,9 +935,10 @@ if (token) {
   render(await (await request('view_cart', {})).json());
   // Dishes already in the cart are simply there; ones added from now on arrive with motion.
   laid = true;
+  await picks();
 }
 if (token) {
-  await picks();
+  await enter();
   if (!invite) {
     const saved = await (await request('context', undefined, 'GET')).json();
     if (saved.suggestions) {
@@ -891,6 +947,7 @@ if (token) {
           saved.focus ? 'Last time Genie suggested ' + saved.focus : 'Your last suggestions', 'note');
       cards(add(thread, 'div', '', 'cards'), saved.suggestions);
       showFocus(saved.focus);
+      log.scrollTop = log.scrollHeight;
     }
   }
   if (invite) {
@@ -916,10 +973,6 @@ if (token) {
     } catch (e) {
       add($('#menu'), 'p', e.message)
     }
-  }
-  if (sessionStorage.draft) {
-    $('#message').value = sessionStorage.draft;
-    delete sessionStorage.draft
   }
   const latest = await fetch('/api/track_order', {
     method: 'POST',

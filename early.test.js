@@ -46,6 +46,29 @@ for (const slow of ['profile', 'view_cart', 'picks', 'context', 'track_order']) 
   await loading;
   window.close();
 }
+// A visitor without an account gets an answer to the first tap, not a form.
+{
+  const {window} = new JSDOM(readFileSync('public/index.html', 'utf8'), {url: base});
+  window.addEventListener('error', e => { errors.push(e.message); e.preventDefault(); });
+  Object.assign(globalThis, {window, document: window.document, sessionStorage: window.sessionStorage, location: window.location});
+  const $ = q => window.document.querySelector(q);
+  globalThis.fetch = (url, init) => http(new URL(url, base), init);
+  await import(app + '?visitor');
+  assert(!$('#cart .take').hidden);
+  $('#message').value = 'suggest something spicy';
+  $('#compose').dispatchEvent(new window.Event('submit', {cancelable: true}));
+  for (let i = 0; i < 400 && !($('.said') && $('#thinking').hidden); i++) await new Promise(r => setTimeout(r, 20));
+  assert(window.sessionStorage.token && $('.said') && $('#thread .card'), 'No answer for a visitor');
+  assert(!$('dialog').open && $('#demo').hidden && !$('#places').hidden);
+  assert.match($('#thread').textContent, /demo account: veg, ₹500, Bengaluru/);
+  assert.equal($('#count').textContent, '0');
+  // The dish on the empty table goes in with one tap and still waits for a yes.
+  $('#cart .take').click();
+  for (let i = 0; i < 400 && !($('#approval') && $('#thinking').hidden); i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal($('#count').textContent, '1');
+  assert(!$('#cart .take') && $('#approval'));
+  window.close();
+}
 assert.deepEqual(errors, []);
 console.log('Passed Connect and Browse while the page is still loading');
 process.exit(0);
