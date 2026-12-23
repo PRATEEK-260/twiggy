@@ -40,7 +40,7 @@ curl -sS http://localhost:3000/api/eval/token \
   -d '{"diet":"veg","allergens":["peanuts"],"city":"Bengaluru","budget":500}'
 ```
 
-Checked on 23 Dec 2026 with MCP Inspector 2.20.0 over Streamable HTTP against a local server: 15 of 15 steps, from listing the eight tools (all with input and output schemas) through search, add, preview, place, track and cancel, plus refusals of a missing token, a peanut dish, a non-veg dish, a made-up confirmation and a reused one (`reports/mcp-inspector-2026-12-23.txt`). Claude Desktop and Cursor have not been tried.
+Checked on 23 Dec 2026 with MCP Inspector 2.20.0 over Streamable HTTP against a local server: 15 of 15 steps, from listing the eight tools (all with input and output schemas) through search, add, preview, place, track and cancel, plus refusals of a missing token, a peanut dish, a non-veg dish, a made-up confirmation and a reused one (`reports/mcp-inspector-2026-12-23.txt`). The same client then placed and tracked a simulated order on the live site with a Connect key, 9 of 9 steps (`reports/mcp-inspector-live-2026-12-23.txt`). Claude Desktop and Cursor have not been tried.
 
 The site's Connect page makes such a key for the signed-in user's own table (24 hours, one at a time, can be turned off; it reaches only `/mcp`, never the profile or account) and gives setup steps for Claude, Claude Code, Cursor and MCP Inspector; dishes the assistant adds appear on the table within a few seconds. On 23 Dec 2026 the Claude Code and MCP Inspector commands were run as shown on the page against a local server; the Claude connector and Cursor steps follow their published docs and have not been run.
 
@@ -154,7 +154,7 @@ Use one instance with an HTTPS proxy that preserves Authorization and disables r
 
 ### Render (free instance)
 
-Live: https://twiggy-ig0w.onrender.com (MCP endpoint `/mcp`, test tokens from `/api/eval/token`). `node live-check.js https://twiggy-ig0w.onrender.com` checks health, authentication, the eight tools, an allergen block, a rejected confirmation ID and a simulated order with cancellation; it passed on 22 Dec 2026.
+Live: https://twiggy-ig0w.onrender.com (MCP endpoint `/mcp`, test tokens from `/api/eval/token`). `node live-check.js https://twiggy-ig0w.onrender.com` checks health, authentication, the eight tools, an allergen block, a rejected confirmation ID and a simulated order with cancellation; it passed on 23 Dec 2026.
 
 1. Give Render's GitHub app access to this repository, then in the Render dashboard choose New, Web Service and connect it, branch `master`.
 2. Language: Docker. Region: Singapore. Instance type: Free. Health check path: `/health`. Render supplies `PORT`.

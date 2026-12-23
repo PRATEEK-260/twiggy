@@ -1,0 +1,11 @@
+MCP Inspector 2.20.0 (--cli, Streamable HTTP) against https://twiggy-ig0w.onrender.com, 23 Dec 2026
+Key made with POST /api/key, as the Connect page does. Simulated order.
+PASS the command shown on the Connect page lists 8 tools
+PASS search | Masala Dosa (Large) ₹272
+PASS non-veg dish refused for a vegetarian | Blocked: Chettinad Chicken is non-veg, not veg (profile)
+PASS add | Masala Dosa (Large), total ₹272
+PASS preview | ₹272, 19 min
+PASS made-up confirmation refused
+PASS order after preview | PLACED
+PASS same confirmation cannot order twice
+PASS track | PLACED
