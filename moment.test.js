@@ -85,6 +85,16 @@ assert.match((await chat('my usual from ' + c.name, t)).text, /have not ordered 
 assert.match((await chat('my usual under 50', t)).text, /can’t bring your usual.*limit of ₹49/);
 assert.deepEqual(await cart(), [], 'all or nothing');
 assert.match((await chat('my usual', t)).text, /Your usual from/, 'a refused limit does not linger');
+// Limits said earlier in the chat still hold for the usual, and survive a refusal.
+const u = await user({budget: 2000});
+const milky = open.flatMap(plates).find(d => d.allergens.includes('dairy'));
+await api('add_to_cart', {dish_id: milky.id}, u);
+await api('place_order', {confirmation_id: (await api('preview_order', {}, u)).confirmation_id}, u);
+await chat('suggest something without dairy', u);
+for (const again of [1, 2]) {
+  assert.match((await chat('my usual', u)).text, /can’t bring your usual.*contains dairy/, 'try ' + again);
+  assert.deepEqual((await api('view_cart', {}, u)).items, []);
+}
 // A stricter profile wins over what was ordered before.
 await api('profile', {city: 'Bengaluru', diet: 'jain', allergens: ['dairy', 'gluten', 'peanut'], budget: 2000}, t, 'PUT');
 const after = await chat('my usual', t);

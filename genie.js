@@ -458,8 +458,13 @@ async function respond(message, auth, port, state, send, given = null, translate
       const home = items.get(order.items[0].id).r;
       if (cart.items.length && cart.items[0].restaurant_id !== home.id)
         return 'Your usual is from ' + home.name + ', but your table has food from ' + cart.restaurant + '. Clear it first, then ask again.';
-      // Limits said now count; the rules of the profile are checked again on every dish.
-      state(u => {u.filters = stated(m, false, false)});
+      // Earlier limits still hold; only a price or time said now replaces the old one.
+      const said = stated(m, false, false);
+      const floor = hold({
+        diet: filters.diet, exclude_allergens: filters.exclude_allergens,
+        max_price: said.max_price ?? filters.max_price, max_eta: said.max_eta ?? filters.max_eta
+      }, said);
+      state(u => {u.filters = floor});
       const done = [];
       try {
         for (const d of order.items) {
@@ -470,6 +475,8 @@ async function respond(message, auth, port, state, send, given = null, translate
         // All of it or none of it.
         const had = new Map(cart.items.map(d => [d.id, d.quantity]));
         for (const d of order.items) await call('add_to_cart', {dish_id: d.id, quantity: had.get(d.id) || 0, set: true}).catch(() => {});
+        // Emptying the cart clears saved limits, so put back the ones from before this message.
+        state(u => {u.filters = filters});
         return 'I can’t bring your usual this time. ' + e.message.replace(/^Blocked: /, '').replace(/ \(profile\)$/, ', and your profile rules that out') + '. What would you like instead?';
       }
       return 'Your usual from ' + home.name + '.\n' + await preview();
