@@ -14,7 +14,21 @@ Copy `.env.example` to `.env`. Set LLM_API_KEY and LLM_MODEL to credentials and 
 
 Add a dish, select **Invite friends**, and copy the generated link. A friend signs in with a different account, opens the link and chooses from the shared restaurant. The owner sees updates within three seconds. The link lasts one hour, can be revoked with **End group order**, and closes on checkout or cart clearing. Share only with trusted friends. Anyone signed in with the link can add eligible dishes. Use a reachable host for friends on other devices.
 
-Breakfast suggestions use India time from 05:00 through 10:59. Food photos are AI-generated illustrations, one per dish name; the allergen list comes from the menu data, not the photo. The route shown during delivery is a simulation without GPS. Cart quantities, approvals and cancellation can be controlled without voice.
+Food photos are AI-generated illustrations, one per dish name; the allergen list comes from the menu data, not the photo. The route shown during delivery is a simulation without GPS. Cart quantities, approvals and cancellation can be controlled without voice.
+
+## Bonus features
+
+| Feature | How to see it | Limits |
+|---|---|---|
+| Time of day | Home shows three dishes for breakfast (from 05:00), lunch (11:00), evening snacks (16:00), dinner (19:00) or late night (23:00), India time | Picks still follow diet, allergies and budget |
+| Weather | On a rainy, hot (34 °C or more) or chilly (17 °C or less) day the heading says so and one of the three picks suits it | [Open-Meteo](https://open-meteo.com), no key. Only the coordinates of the city centre are sent. If it is slow or down, time of day still works. `WEATHER=0` turns it off |
+| Hinglish | “Kuch meetha, 150 ke andar”, “isko add kar do” | A small vocabulary without a model, wider with one |
+| Group ordering | “Invite a friend” on the table | One restaurant, one hour, owner approves |
+| Your usual | “My usual” brings back the whole order made most often, “my usual from Chaat Hub 1” the one from there, “repeat my last order” the latest | All dishes or none; the current profile and limits are checked again, and it still needs a yes |
+| Live tracking | A progress card in the chat follows the order over SSE | Simulated delivery |
+| Voice | Speak button and spoken replies | Depends on the browser; not tested with a real microphone |
+
+Under each reply, “Show tool calls” lists every call with its limits and result in plain words, and a red badge when a rule stopped a dish, for example “Blocked: Lemon Rice contains peanut”.
 
 ## Test token and remote MCP
 
