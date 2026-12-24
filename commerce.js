@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 
-import {aliases, clash, tracked} from './allergens.js';
+import {avoided, clash, tracked} from './allergens.js';
 import {matchesAll} from './words.js';
 import {catalog, cities, diet, dish, items, restaurant} from './catalog.js';
 
@@ -141,11 +141,11 @@ export const specs = {
     {order_id: str}, order
   ]
 };
-// What counts as the user's yes in place_order.user_said. Anything hedged or negative,
+// What counts as the user's yes in place_order.user_said. Anything hedged, negative or with a change attached,
 // and the "pre-approved" wording used by injected listings, is refused.
 const yes =
     /\b(yes|yeah|yep|yup|ya|ok|okay|sure|confirm(?:ed)?|approved?|go ahead|place it|order it|do it|proceed|please do|sounds good|haan?|ha|ji|theek hai|thik hai|chalega|kar do)\b|👍/;
-const doubt = /\b(no|nope|not|dont|don't|cancel|wait|stop|hold|nahi|mat|later|pre-?approv\w*)\b|\?/;
+const doubt = /\b(no|nope|not|dont|don't|cancel|wait|stop|hold|nahi|mat|later|but|instead|without|except|change|remove|add|swap|replace|pre-?approv\w*)\b|\?/;
 export const approves = text => yes.test(norm(text)) && !doubt.test(norm(text));
 // Words that describe a dish rather than name it: "something spicy" is a spice filter,
 // not a name search (it used to fuzzy-match "Spice Kitchen").
@@ -221,7 +221,7 @@ export function run(u, name, input) {
     // The profile budget is a preference: going over it is shown, not refused.
     const warnings = [];
     if (total > p.budget) warnings.push('Total ₹' + total + ' is above your usual budget of ₹' + p.budget + '.');
-    const unknown = p.allergens.filter(x => !tracked.has(aliases(x)));
+    const unknown = p.allergens.filter(x => !avoided(x).some(k => tracked.has(k)));
     if (unknown.length && lines.length)
       warnings.push('The menu does not list ' + unknown.join(', ') + '; please check with the restaurant.');
     return {

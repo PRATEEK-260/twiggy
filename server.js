@@ -35,6 +35,9 @@ app.use((req, res, next) => {
 });
 // Unauthenticated liveness check for the host and the keep-awake ping.
 app.get('/health', (req, res) => res.json({ok: true}));
+// The supplied intents leave out the budget. Only test users get defaults: on a real profile a
+// missing allergy list is an error, never "no allergies".
+const testProfile = b => ({...b, budget: b?.budget ?? 500, allergens: b?.allergens ?? []});
 app.post(['/api/eval/token', '/api/signup', '/api/login'], async (req, res) => {
   const evalMode = req.path.endsWith('token');
   const email = evalMode ? null : z.email().parse(req.body.email).toLowerCase();
@@ -47,7 +50,7 @@ app.post(['/api/eval/token', '/api/signup', '/api/login'], async (req, res) => {
     id = row.id;
   } else {
     const state = {
-      profile: profile.parse(evalMode ? req.body : req.body.profile),
+      profile: profile.parse(evalMode ? testProfile(req.body) : req.body.profile),
       cart: [],
       orders: []
     };
