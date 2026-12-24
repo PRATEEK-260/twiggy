@@ -118,7 +118,7 @@ const {items} = await import('./catalog.js');
 const person = async (p = {}) => {
   const {token} = await (await post('eval/token', {diet: 'nonveg', city: 'Hyderabad', budget: 1000, ...p})).json();
   const at = async () => (await (await post('view_cart', {}, token)).json()).items;
-  return {cart: at, say: async message => {
+  return {token, cart: at, say: async message => {
     const events = (await (await post('chat', {message}, token)).text()).trim().split('\n').map(JSON.parse);
     const cards = events.findLast(e => e.suggestions)?.suggestions || [], cart = await at();
     return {cards, cart, text: events.map(e => e.token || '').join(''), all: [...cards, ...cart].map(d => items.get(d.id).d)};
@@ -128,7 +128,9 @@ for (const [message, avoid, name] of [
   ['paneer biryani bina dairy', 'dairy'], ['bina dairy ka biryani', 'dairy', /biryani/i], ['no dairy biryani', 'dairy', /biryani/i],
   ['dairy mat dalna, biryani do', 'dairy', /biryani/i], ['dairy nahi chahiye, biryani dikhao', 'dairy', /biryani/i],
   ['mujhe dairy se allergy hai, biryani', 'dairy', /biryani/i], ['i cant have tree nuts, biryani please', 'tree_nut', /biryani/i],
-  ['allergic to gluten or anything with egg', 'egg'], ['no egg biryani', 'egg'], ['kuch bina gluten ka khana dikhao', 'gluten', /./]]) {
+  ['allergic to gluten or anything with egg', 'egg'], ['egg biryani, i am allergic', 'egg'], ['egg biryani gives me allergies', 'egg'],
+  ['avoiding dairy, order biryani', 'dairy', /biryani/i], ['she avoids peanuts, suggest something', 'peanut', /./], ['i cannot have egg, order biryani', 'egg', /biryani/i],
+  ['no peanuts, egg biryani, milk', 'egg'], ['allergic to nuts, egg biryani and milk', 'egg'], ['skip the dairy, biryani', 'dairy', /biryani/i], ['no egg biryani', 'egg'], ['kuch bina gluten ka khana dikhao', 'gluten', /./]]) {
   const {all, text} = await (await person()).say(message);
   assert(!all.some(d => d.allergens.includes(avoid)), message + ' gave ' + all.map(d => d.name));
   if (name) assert(all.length && all.every(d => name.test(d.name)), message + ' gave ' + all.map(d => d.name) + ' / ' + text);
@@ -142,6 +144,16 @@ for (const [message, city, name] of [['paneer butter masala, no peanuts', 'Delhi
 {
   const p = await person({city: 'Bengaluru'}), r = await p.say('something under 150');
   assert(r.cards.length && r.cards.every(d => d.price < 150) && !r.cart.length, 'a price alone is enough to suggest, not to add');
+}
+
+// A dish suggested above the usual budget can be picked, and survives a reload; the preview warns.
+for (const pick of ['add it', 'make it two']) {
+  const p = await person({city: 'Bengaluru', budget: 100});
+  assert((await p.say('suggest mysore masala dosa')).cards[0]?.price > 100);
+  const shown = await (await fetch('http://localhost:3000/api/context', {headers: {Authorization: 'Bearer ' + p.token}})).json();
+  assert(shown.suggestions?.length, 'the suggestion is gone after a reload');
+  const r = await p.say(pick);
+  assert(r.cart.length === 1 && /above your usual budget/.test(r.text), r.text);
 }
 
 // 8. "Swap it for something milder", then a pick: the pick replaces the old dish and keeps the quantity.

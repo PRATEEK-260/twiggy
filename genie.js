@@ -112,20 +112,19 @@ function saidDiet(m, wantsMeat, noMeat) {
 }
 const strictness = ['nonveg', 'eggetarian', 'veg', 'jain'];
 const stricter = (a, b) => strictness.indexOf(b || 'nonveg') > strictness.indexOf(a || 'nonveg') ? b : a;
-// Allergen words the user wants left out. A dish they ask for by name ("paneer butter masala, no
-// peanuts") is not one of them, unless a refusal comes before it in the same clause or right after it.
-const NEGATED = /\b(?:no|not|without|allerg\w*|avoid|free|intoleran\w*|bina|nahi|nahin|mat|cant|dont)\b/;
+// Allergen words the user wants left out. Every one in a message with a refusal counts, except in the
+// name of a dish asked for before any refusal that then names its own ingredient ("paneer butter
+// masala, no peanuts"). Anything less clear stays excluded.
+const NEGATED = /\b(?:no|not|without|allerg\w*|avoid\w*|free|intoleran\w*|reactions?|never|skip|cannot|bina|nahi|nahin|mat|cant|dont)\b/;
 const wholeNames = [...new Set(names.map(n => n.replace(/ \(.*\)$/, '')))].filter(n => n.includes(' '));
 function risksIn(m) {
-  if (!NEGATED.test(m)) return [];
-  let text = m;
-  for (const n of wholeNames)
-    for (let at; (at = text.indexOf(n, at + 1 || 0)) >= 0;) {
-      const before = text.slice(0, at).split(/[,;.]|\bbut\b/).at(-1), after = text.slice(at + n.length);
-      if (!NEGATED.test(before) && !/^\s*(?:nahi|nahin|mat|se allerg|allerg|free)/.test(after))
-        text = text.slice(0, at) + ' '.repeat(n.length) + after;
-    }
-  return [...text.matchAll(RISK)].map(x => x[1]);
+  const at = m.search(NEGATED);
+  if (at < 0) return [];
+  const all = t => [...t.matchAll(RISK)].map(x => x[1]);
+  const after = all(m.slice(at));
+  let before = m.slice(0, at);
+  if (after.length) for (const n of wholeNames) before = before.replaceAll(n, ' ');
+  return [...all(before), ...after];
 }
 // Limits in the user's own words, for messages carried out through a translated action.
 function stated(m, wantsMeat, noMeat) {
@@ -537,7 +536,7 @@ async function respond(message, auth, port, state, send, given = null, translate
         state(u => {u.suggestion = null});
         return 'That dish is no longer available for this cart. Would you like another suggestion?';
       }
-      const {menu} = await call('get_menu', {...filters, restaurant_id: item.r.id});
+      const {menu} = await call('get_menu', {...filters, max_price: filters.max_price ?? 1e6, restaurant_id: item.r.id});
       const dish = menu.find(d => d.id === id);
       if (!dish) {
         state(u => {u.suggestion = null});
@@ -655,7 +654,7 @@ async function respond(message, auth, port, state, send, given = null, translate
       const quantity = m.includes('do kar do') || m.includes('double') ? 2 : proposal?.quantity ?? qty;
       if (!quantity) return howMany();
       const item = items.get(id);
-      const dish = item && (await call('get_menu', {...filters, restaurant_id: item.r.id})).menu.find(d => d.id === id);
+      const dish = item && (await call('get_menu', {...filters, max_price: filters.max_price ?? 1e6, restaurant_id: item.r.id})).menu.find(d => d.id === id);
       if (!dish) return 'That dish is unavailable or outside your limits. Would you like another suggestion?';
       if (quantity * dish.price > (filters.max_price ?? Infinity))
         return 'That would exceed your ₹' + filters.max_price + ' limit. Would you like a cheaper option?';

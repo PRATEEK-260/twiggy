@@ -181,7 +181,7 @@ app.get('/api/context', (req, res) => res.json(state(req.uid, u => {
     const item = items.get(id);
     if (!item) return null;
     const r = item.r;
-    const d = run(u, 'get_menu', {...u.filters, restaurant_id: r.id}).menu.find(d => d.id === id);
+    const d = run(u, 'get_menu', {...u.filters, max_price: u.filters?.max_price ?? 1e6, restaurant_id: r.id}).menu.find(d => d.id === id);
     return d ? {...d, restaurant: r.name, rating: r.rating, ...(r.description_flagged ? {flagged: true} : {})} : null;
   });
   if (suggestions.some(d => !d)) {
