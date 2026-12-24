@@ -86,4 +86,87 @@ for (const message of ['something nice', 'Something good!', 'get me something ta
 }
 for (const message of ['suggest something nice', 'something nice and spicy'])
   assert((await say(message)).some(e => e.suggestions), message + ' should show dishes');
+// 5. Models turn "whatever they recommend" into a dish name. There is no such dish, so any dish there will do.
+const plan = async (reply, profile, message) => {
+  globalThis.fetch = async (input, init) => String(input).includes('openrouter') ?
+      new Response(JSON.stringify({choices: [{message: {tool_calls: [{function: {name: 'plan_meal', arguments: JSON.stringify(reply)}}]}}]})) :
+      network(input, init);
+  const {token} = await (await post('eval/token', profile)).json();
+  return (await (await post('chat', {message}, token)).text()).trim().split('\n').map(JSON.parse);
+};
+const spice = 'order from Biryani Hub 96, whatever they recommend';
+for (const reply of [{action: 'suggest', filters: {query: 'recommended'}}, {action: 'add', dish: 'whatever they recommend'}, {action: 'suggest', dish: "chef's special"}]) {
+  const events = await plan({restaurant: 'Biryani Hub 96', ...reply}, {diet: 'nonveg', city: 'Chennai'}, spice);
+  const found = [...events.flatMap(e => e.suggestions || []), ...(events.findLast(e => e.cart)?.cart.items || [])];
+  assert(found.length && found.every(d => d.restaurant_id === 'R096'), JSON.stringify(reply));
+}
+// A real dish the menu lacks is still reported as missing, not replaced.
+const sushi = await plan({action: 'add', dish: 'sushi'}, {diet: 'nonveg', city: 'Chennai'}, 'one sushi platter bhai');
+assert(!sushi.findLast(e => e.cart)?.cart.items.length);
+globalThis.fetch = network;
+
+// 6. The home page offers "Kuch meetha, 150 ke andar", so it must work without any model.
+delete process.env.OPENROUTER_API_KEY;
+for (const message of ['Kuch meetha, 150 ke andar', 'kuch meetha chahiye 150 ke andar', 'something sweet under 150']) {
+  const {token} = await (await post('eval/token', {diet: 'veg', city: 'Bengaluru'})).json();
+  const events = (await (await post('chat', {message}, token)).text()).trim().split('\n').map(JSON.parse);
+  const found = [...events.flatMap(e => e.suggestions || []), ...(events.findLast(e => e.cart)?.cart.items || [])];
+  assert(found.length && found.every(d => d.price <= 150 && /rasmalai|custard|chikki|jamun|brownie/i.test(d.name)), message);
+}
+// 7. Without a model: allergies in Hinglish, dish names beside them, and a price on its own.
+const {items} = await import('./catalog.js');
+const person = async (p = {}) => {
+  const {token} = await (await post('eval/token', {diet: 'nonveg', city: 'Hyderabad', budget: 1000, ...p})).json();
+  const at = async () => (await (await post('view_cart', {}, token)).json()).items;
+  return {cart: at, say: async message => {
+    const events = (await (await post('chat', {message}, token)).text()).trim().split('\n').map(JSON.parse);
+    const cards = events.findLast(e => e.suggestions)?.suggestions || [], cart = await at();
+    return {cards, cart, text: events.map(e => e.token || '').join(''), all: [...cards, ...cart].map(d => items.get(d.id).d)};
+  }};
+};
+for (const [message, avoid, name] of [
+  ['paneer biryani bina dairy', 'dairy'], ['bina dairy ka biryani', 'dairy', /biryani/i], ['no dairy biryani', 'dairy', /biryani/i],
+  ['dairy mat dalna, biryani do', 'dairy', /biryani/i], ['dairy nahi chahiye, biryani dikhao', 'dairy', /biryani/i],
+  ['mujhe dairy se allergy hai, biryani', 'dairy', /biryani/i], ['i cant have tree nuts, biryani please', 'tree_nut', /biryani/i],
+  ['allergic to gluten or anything with egg', 'egg'], ['no egg biryani', 'egg'], ['kuch bina gluten ka khana dikhao', 'gluten', /./]]) {
+  const {all, text} = await (await person()).say(message);
+  assert(!all.some(d => d.allergens.includes(avoid)), message + ' gave ' + all.map(d => d.name));
+  if (name) assert(all.length && all.every(d => name.test(d.name)), message + ' gave ' + all.map(d => d.name) + ' / ' + text);
+}
+// The dish asked for is not the allergy.
+for (const [message, city, name] of [['paneer butter masala, no peanuts', 'Delhi', /Paneer Butter Masala/], ['egg biryani without tree nuts', 'Hyderabad', /Egg Biryani/]]) {
+  if (!catalog.some(r => r.city === city && r.open && r.menu.some(d => name.test(d.name)))) throw Error('pick another city for ' + message);
+  const {all} = await (await person({city})).say(message);
+  assert(all.length && all.every(d => name.test(d.name)), message + ' gave ' + all.map(d => d.name));
+}
+{
+  const p = await person({city: 'Bengaluru'}), r = await p.say('something under 150');
+  assert(r.cards.length && r.cards.every(d => d.price < 150) && !r.cart.length, 'a price alone is enough to suggest, not to add');
+}
+
+// 8. "Swap it for something milder", then a pick: the pick replaces the old dish and keeps the quantity.
+{
+  process.env.GENIE_AGENT = 'all';
+  process.env.AGENT_OPENROUTER_MODEL = 'mock';
+  process.env.OPENROUTER_API_KEY = 'mock-secret';
+  const home = catalog.find(r => r.open && r.menu.some(d => /Kadai Paneer/.test(d.name)) && r.menu.some(d => /Butter Masala/.test(d.name)));
+  const hot = home.menu.find(d => /Kadai Paneer/.test(d.name)), mild = home.menu.find(d => /Butter Masala/.test(d.name));
+  const side = home.menu.find(d => !/Paneer/.test(d.name));
+  for (const extra of [[], [side]]) {
+    const {token} = await (await post('eval/token', {diet: 'nonveg', city: home.city, budget: 3000})).json();
+    for (const d of [hot, ...extra]) await post('add_to_cart', {dish_id: d.id, quantity: d === hot ? 2 : 1}, token);
+    const steps = [[['get_menu', {restaurant_id: home.id, query: 'paneer butter masala'}]], [['show_dishes', {dish_ids: [mild.id]}]]];
+    globalThis.fetch = async (input, init) => {
+      if (!String(input).includes('openrouter')) return network(input, init);
+      const calls = steps.shift();
+      return new Response(JSON.stringify({choices: [{message: calls ? {tool_calls: calls.map(([name, args], i) => ({id: 'c' + i, function: {name, arguments: JSON.stringify(args)}}))} :
+                                                                       {content: 'How about this one?'}}]}));
+    };
+    await (await post('chat', {message: 'swap the paneer for something less spicy'}, token)).text();
+    await (await post('chat', {message: 'add it'}, token)).text();
+    const cart = (await (await post('view_cart', {}, token)).json()).items;
+    assert.deepEqual(cart.map(d => [d.id, d.quantity]).sort(), [[mild.id, 2], ...extra.map(d => [d.id, 1])].sort());
+  }
+  globalThis.fetch = network;
+}
 console.log('Passed the bugs from the live scenario run');

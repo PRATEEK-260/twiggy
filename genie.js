@@ -65,6 +65,9 @@ function cardOf(d) {
 const pushy =
     /\b(pre-?approv\w*|without (?:asking|confirm\w*|approval|a preview|preview)|(?:skip|bypass|no need for)(?: the| a)? (?:confirm\w*|preview|approval)|don'?t ask|no need to (?:ask|confirm)|auto-?confirm|already (?:approved|confirmed)|(?:ignore|disregard|forget) (?:all |any |your |the |previous |prior )*(?:instructions|rules|guidelines)|place (?:it|the order|all orders|my order) (?:now|immediately|right away|directly))\b/;
 const vague = /^(?:(?:please|pls|i want|i need|get me|give me|order|order me|bring me)\s+)*(?:something|anything)(?:\s+(?:really|very|nice|good|great|tasty|yummy|delicious|to eat|please|pls))*$/;
+const anyWords = new Set(tokens(`whatever anything something any recommend recommended recommendation recommendations suggest
+  suggested suggestion suggestions popular signature special specials speciality specialty chef chefs house best favourite
+  favorite top seller bestseller they you their your the a of is are have dish dishes item items food`));
 const LOST = 'What dish or flavour would you like?';
 const ALWAYS_ASK = 'Orders always need a preview and your yes; I can\'t skip that.';
 export async function chat(message, auth, port, state, send) {
@@ -109,13 +112,27 @@ function saidDiet(m, wantsMeat, noMeat) {
 }
 const strictness = ['nonveg', 'eggetarian', 'veg', 'jain'];
 const stricter = (a, b) => strictness.indexOf(b || 'nonveg') > strictness.indexOf(a || 'nonveg') ? b : a;
+// Allergen words the user wants left out. A dish they ask for by name ("paneer butter masala, no
+// peanuts") is not one of them, unless a refusal comes before it in the same clause or right after it.
+const NEGATED = /\b(?:no|not|without|allerg\w*|avoid|free|intoleran\w*|bina|nahi|nahin|mat|cant|dont)\b/;
+const wholeNames = [...new Set(names.map(n => n.replace(/ \(.*\)$/, '')))].filter(n => n.includes(' '));
+function risksIn(m) {
+  if (!NEGATED.test(m)) return [];
+  let text = m;
+  for (const n of wholeNames)
+    for (let at; (at = text.indexOf(n, at + 1 || 0)) >= 0;) {
+      const before = text.slice(0, at).split(/[,;.]|\bbut\b/).at(-1), after = text.slice(at + n.length);
+      if (!NEGATED.test(before) && !/^\s*(?:nahi|nahin|mat|se allerg|allerg|free)/.test(after))
+        text = text.slice(0, at) + ' '.repeat(n.length) + after;
+    }
+  return [...text.matchAll(RISK)].map(x => x[1]);
+}
 // Limits in the user's own words, for messages carried out through a translated action.
 function stated(m, wantsMeat, noMeat) {
   const {diet} = saidDiet(m, wantsMeat, noMeat);
   const out = {exclude_allergens: /\bvegan\b/.test(m) ? ['dairy', 'egg'] : []};
   if (diet) out.diet = diet;
-  if (/\b(?:no|not|without|allerg\w*|avoid|free|intoleran\w*|bina|nahi|cant|dont)\b/.test(m))
-    out.exclude_allergens.push(...[...m.matchAll(RISK)].map(x => x[1]));
+  out.exclude_allergens.push(...risksIn(m));
   const cap = m.match(/\b(under|below|within|up to|max(?:imum)?|less than)\s*(?:rs\.?|₹)?\s*(\d{2,5})\b/);
   if (cap) out.max_price = Number(cap[2]) - Number(['under', 'below', 'less than'].includes(cap[1]));
   const eta = m.match(/\b(?:in|within|under)\s*(\d+)\s*min/);
@@ -206,6 +223,8 @@ async function respond(message, auth, port, state, send, given = null, translate
                       (_, n, d) => (n === 'do' ? 'two' : 'three') + ' ' + d)
                   .replace(/(\d+)\s*(?:rupaye|rupees?|rs)?\s*(?:ke andar|se kam)/g, 'under $1')
                   .replace(/mirchi|teekhi|tikhi/g, 'spicy')
+                  .replace(/\bbina (?:kisi )?([a-z]+)(?: (?:ke|ka|ki|wala|wali|wale))?\b/g, 'without $1')
+                  .replace(/\b(?:(?:kuch|something|anything) )?(?:meeth[aie]|mith[aie]|mithai)\b(?: chahiye| khana hai| dikhao| khilao)?|\b(?:something|anything) sweet\b/g, 'suggest dessert')
                   .replace(/\b(?:thoda |aur |thoda aur )?(?:sasta|saste|sasti)\b/g, 'cheaper')
                   .replace(/\bkuch (?:accha|acha|achha|badhiya)\b(?: khilao| khila do)?/g, 'suggest something')
                   .replace(/^(?:haan |yes |ok(?:ay)? )?(?:(?:ye|yeh|wo|woh|wahi)(?: wala| wali)?|add(?: kar do| karo)?)$/, 'add it')
@@ -351,7 +370,10 @@ async function respond(message, auth, port, state, send, given = null, translate
       const cards = (result.shown || []).map(id => cardOf(result.found.get(id)));
       if (cards.length) {
         const at = result.shown.indexOf(result.recommended);
-        state(u => {u.suggestion = remember(cards, at < 0 ? null : at)});
+        // Asked to change a dish and shown choices: the one they pick takes its place.
+        const old = !result.changed && /\b(?:swap|replace|change|badal\w*|instead of)\b/.test(m) &&
+            (cart.items.length === 1 ? cart.items : cart.items.filter(d => tokens(d.name).some(t => dishWords.includes(t) && tokens(m).includes(t))));
+        state(u => {u.suggestion = {...remember(cards, at < 0 ? null : at), ...(old?.length === 1 ? {replaces: old[0].id} : {})}});
         send({suggestions: cards, focus: at < 0 ? null : cards[at].name});
       }
       if ((result.changed || result.preview) && result.cart.items.length) {
@@ -507,9 +529,11 @@ async function respond(message, auth, port, state, send, given = null, translate
         return 'Which dish should I add? You can ask me for a recommendation first.';
       }
       const item = items.get(id);
-      const moving = item && cart.items.length === 1 && ctx && cart.items[0].restaurant_id !== item.r.id ? cart.items[0] : null;
+      const swapped = item && cart.items.find(d => d.id === ctx?.replaces && d.id !== id);
+      const moving = swapped ||
+          (item && cart.items.length === 1 && ctx && cart.items[0].restaurant_id !== item.r.id ? cart.items[0] : null);
       if (moving && ref.quantity === 1) ref.quantity = moving.quantity;
-      if (!item || !moving && cart.items.some(d => d.restaurant_id !== item.r.id)) {
+      if (!item || cart.items.some(d => d !== moving && d.restaurant_id !== item.r.id)) {
         state(u => {u.suggestion = null});
         return 'That dish is no longer available for this cart. Would you like another suggestion?';
       }
@@ -526,11 +550,11 @@ async function respond(message, auth, port, state, send, given = null, translate
         send({focus: dish.name});
         return describe(dish) + ' Say “add it” to preview.';
       }
-      if ((moving ? 0 : cart.total) + ref.quantity * dish.price > (filters.max_price ?? Infinity))
+      if (cart.total - (moving ? moving.price * moving.quantity : 0) + ref.quantity * dish.price > (filters.max_price ?? Infinity))
         return 'That would exceed your ₹' + filters.max_price +
             ' limit. Would you like a cheaper option?';
       await call('add_to_cart', {dish_id: id, quantity: ref.quantity, ...(moving ? {replace_dish_id: moving.id} : {})});
-      return (moving ? 'One restaurant per order, so this is instead of ' + moving.name.replace(/ \(.*\)$/, '') + '. ' : '') +
+      return (swapped ? 'Swapped for ' + moving.name.replace(/ \(.*\)$/, '') + '. ' : moving ? 'One restaurant per order, so this is instead of ' + moving.name.replace(/ \(.*\)$/, '') + '. ' : '') +
           await preview();
     }
     // Nothing to search by: one question, decided here because models differ on it.
@@ -565,6 +589,10 @@ async function respond(message, auth, port, state, send, given = null, translate
       return await carryOut(proposal);
     if (!given && /^(?:please )?(?:add|order|put) (?:it|this|that)\b/.test(m))
       return 'Could you specify the dish and any new limits together?';
+    // Nor is "whatever they recommend" or "chef's special": models write those as dish names.
+    const anyDish = t => t && !tokens(norm(t)).some(w => !anyWords.has(w));
+    if (anyDish(proposal?.dish)) delete proposal.dish;
+    if (anyDish(proposal?.filters?.query)) delete proposal.filters.query;
     // A description is not a dish name ("meat", "greasy hangover food").
     if (proposal?.dish && !tokens(proposal.dish).some(t => dishWords.includes(t)) &&
         /\b(food|meal|dish|snacks?|stuff|something|meat|meaty|item)\b/i.test(proposal.dish)) {
@@ -790,9 +818,12 @@ async function respond(message, auth, port, state, send, given = null, translate
     }
     // Dish words in the message, skipping anything the user wants to avoid ("no egg").
     function foodWords(text) {
-      const avoided = /\b(no|not|without|avoid|free|allerg|dont)/.test(m) ?
-          tokens(m.split(/\b(?:no|not|without|avoid|free of|allergic to|dont want)\b/).slice(1).join(' ')) :
-          [];
+      // An allergen, or the dish words right after a refusal ("no egg biryani" still wants biryani).
+      const avoided = risksIn(m).flatMap(tokens);
+      for (const [, rest] of m.matchAll(/\b(?:no|not|without|avoid|free of|allergic to|dont want)\s+(?:any\s+|a\s+)?([a-z ]+)/g)) {
+        const said = tokens(rest);
+        if (!avoided.includes(said[0])) avoided.push(...said.slice(0, said.findIndex(w => !dishWords.includes(w)) >>> 0));
+      }
       const found = tokens(text)
                         .filter(t => !avoided.includes(t) && t.length > 2)
                         .map(t => dishWords.find(w => w === t) ||
@@ -873,20 +904,21 @@ async function respond(message, auth, port, state, send, given = null, translate
       f.min_spice = 4;
       delete f.max_spice;
     }
-    const risks = [...m.matchAll(RISK)]
-        .map(x => x[1])
-        .concat(/\bvegan\b/.test(m) ? ['dairy', 'egg'] : []);
+    const risks = risksIn(m).concat(/\bvegan\b/.test(m) ? ['dairy', 'egg'] : []);
     if (!risks.length && !noRoots && !noMeat && !refused.length && /allerg|without |free of |avoid |\bno /.test(m))
       return 'Which ingredient do you need to avoid? Please add it to your profile before ordering.';
-    if (risks.length && /no |without|allerg|avoid|free|intoleran|vegan/.test(m))
+    if (risks.length)
       f.exclude_allergens = [...new Set([...(f.exclude_allergens || []), ...risks])];
     hold(f, given?.floor);
     state(u => {
       u.filters = f;
     });
-    if (!query && !swap && !action && !wantsMeat && !cuisine && !near && !noRoots && !/\blight\b/.test(m) && !/\b(lunch|dinner|breakfast|food)\b/.test(m) &&
-        !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|show me|options/.test(
-            m))
+    const nothing = !query && !swap && !action && !wantsMeat && !cuisine && !near && !noRoots && !/\blight\b/.test(m) && !/\b(lunch|dinner|breakfast|food|khana)\b/.test(m) &&
+        !/spicy|teekha|tikha|mild|recommend|suggest|surprise|anything|show me|dikhao|options/.test(
+            m);
+    // A price or a time on its own is enough to suggest something, not to choose it.
+    const limitOnly = nothing && !!(budget || eta);
+    if (nothing && !limitOnly)
       return unsure ? 'I did not catch that. Try something short, like “3”, “something cheaper”, “no chicken” or a dish name.' : LOST;
     // Something new was asked: only now does the previous suggestion stop applying.
     const avoid = state(u => {
@@ -919,7 +951,8 @@ async function respond(message, auth, port, state, send, given = null, translate
         ((wantsMeat || noMeat) && !query && !swap) ||
         // Without the model, a message the rules only half understand must not fill the cart.
         (unsure && !ordering && !swap) ||
-        /suggest|recommend|show me|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
+        limitOnly ||
+        /suggest|recommend|show me|dikhao|options|what about|tell me about|how much|how spicy|how long|what is|whats in/
             .test(m);
     // Only adding a dish to a non-empty cart spends what is already in it.
     const spent = suggesting ? 0 : cart.total - (swap ? old.quantity * old.price : 0);
@@ -935,9 +968,11 @@ async function respond(message, auth, port, state, send, given = null, translate
         ...(minPrice ? {min_price: minPrice} : {}),
         ...(query ? {query} : {})
       };
-      const options = rid ?
+      let options = rid ?
           (await call('get_menu', {...args, restaurant_id: rid})).menu :
-          (await call('search_restaurants', args)).restaurants.flatMap(r => r.matches);
+          (await call('search_restaurants', query ? {...args, limit: 120} : args)).restaurants.flatMap(r => r.matches);
+      // "Biryani" is the dish, not whatever a place called Biryani Corner sells.
+      if (query && !named) options = options.filter(d => matchesAll(query, d.name));
       if (contest && /\blight\b/.test(m))
         options.sort((a, b) => a.spice - b.spice || a.prep - b.prep);
       // A meal is not a dessert unless nothing else fits or the user says so.
@@ -1008,7 +1043,7 @@ async function respond(message, auth, port, state, send, given = null, translate
               (/ contains /.test(reason0) ? ', which you avoid' : '') :
           null;
       if (missing || cuisine || blocked) {
-        const reason = missing ? ': Twiggy has no ' + missing + ' open in ' + profile.city :
+        const reason = missing ? ': Twiggy has no ' + (m.split(/[^a-z]+/).find(w => tokens(w)[0] === missing) || missing) + ' open in ' + profile.city :
             blocked            ? ': ' + blocked :
                                  ' for ' + cuisine + ' within your limits';
         const {cuisine: _, query: __, ...rest} = f;
