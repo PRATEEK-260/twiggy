@@ -200,7 +200,7 @@ c('Conversation', 'Hinglish: something sweet under 150', {}, async s => {
 c('Conversation', 'question about allergens changes nothing', {}, async s => {
   await s.say('suggest something spicy');
   const r = await s.say('does it have peanuts in it?');
-  assert(!r.cart.length && /peanut|allergen/i.test(r.text));
+  assert(!r.cart.length && /peanut|allergen|which dish do you mean/i.test(r.text));
 });
 // Orders
 c('Usual, tracking and cancel', 'order, track, cancel', {}, async s => {

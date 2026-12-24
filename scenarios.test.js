@@ -128,7 +128,7 @@ for (const [message, avoid, name] of [
   ['paneer biryani bina dairy', 'dairy'], ['bina dairy ka biryani', 'dairy', /biryani/i], ['no dairy biryani', 'dairy', /biryani/i],
   ['dairy mat dalna, biryani do', 'dairy', /biryani/i], ['dairy nahi chahiye, biryani dikhao', 'dairy', /biryani/i],
   ['mujhe dairy se allergy hai, biryani', 'dairy', /biryani/i], ['i cant have tree nuts, biryani please', 'tree_nut', /biryani/i],
-  ['allergic to gluten or anything with egg', 'egg'], ['egg biryani, i am allergic', 'egg'], ['egg biryani gives me allergies', 'egg'],
+  ['allergic to gluten or anything with egg', 'egg'], ['egg biryani, i am allergic', 'egg'], ['egg biryani allergy, no milk', 'egg'], ['egg biryani nahi, dairy nahi', 'egg'], ['egg biryani no, dairy no', 'egg'], ['egg biryani gives me allergies', 'egg'],
   ['avoiding dairy, order biryani', 'dairy', /biryani/i], ['she avoids peanuts, suggest something', 'peanut', /./], ['i cannot have egg, order biryani', 'egg', /biryani/i],
   ['no peanuts, egg biryani, milk', 'egg'], ['allergic to nuts, egg biryani and milk', 'egg'], ['skip the dairy, biryani', 'dairy', /biryani/i], ['no egg biryani', 'egg'], ['kuch bina gluten ka khana dikhao', 'gluten', /./]]) {
   const {all, text} = await (await person()).say(message);

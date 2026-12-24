@@ -113,7 +113,7 @@ function saidDiet(m, wantsMeat, noMeat) {
 const strictness = ['nonveg', 'eggetarian', 'veg', 'jain'];
 const stricter = (a, b) => strictness.indexOf(b || 'nonveg') > strictness.indexOf(a || 'nonveg') ? b : a;
 // Allergen words the user wants left out. Every one in a message with a refusal counts, except in the
-// name of a dish asked for before any refusal that then names its own ingredient ("paneer butter
+// name of a dish asked for before a separate refusal that names its own ingredient ("paneer butter
 // masala, no peanuts"). Anything less clear stays excluded.
 const NEGATED = /\b(?:no|not|without|allerg\w*|avoid\w*|free|intoleran\w*|reactions?|never|skip|cannot|bina|nahi|nahin|mat|cant|dont)\b/;
 const wholeNames = [...new Set(names.map(n => n.replace(/ \(.*\)$/, '')))].filter(n => n.includes(' '));
@@ -123,7 +123,9 @@ function risksIn(m) {
   const all = t => [...t.matchAll(RISK)].map(x => x[1]);
   const after = all(m.slice(at));
   let before = m.slice(0, at);
-  if (after.length) for (const n of wholeNames) before = before.replaceAll(n, ' ');
+  // "X, no peanuts" and "X without nuts" ask for X; "X allergy, no milk" and "X nahi" refuse it.
+  const separate = /(?:[,;.]|\bbut)\s*$/.test(before) || /^(?:no|without|avoid)\s+[a-z]/.test(m.slice(at));
+  if (after.length && separate) for (const n of wholeNames) before = before.replaceAll(n, ' ');
   return [...all(before), ...after];
 }
 // Limits in the user's own words, for messages carried out through a translated action.
