@@ -135,13 +135,13 @@ What failed and changed: an earlier partial run (18/20) showed the model silentl
 
 `node scenarios.js <url>` runs 166 checks through the MCP SDK client and the HTTP API: tokens, 37 allergen wordings, every diet in every city, budgets, the 8 injected restaurants, confirmations, the order lifecycle, bad input, accounts, keys and group orders. `node genie-scenarios.js <url>` holds 40 whole conversations with Genie. Both compare results with the raw JSON in `data/`.
 
-| 24 Dec 2026 | Live site before the fixes | Fixed code, run locally |
-|---|---:|---:|
-| MCP and HTTP checks | 153/166 (8 were real bugs) | 166/166 |
-| Genie conversations, live model with fallbacks | 39/40 | 40/40 |
-| Genie conversations, no model | not run | 40/40 |
+| 24 Dec 2026 | Live site before the fixes | Fixed code, run locally | Live site after the fixes |
+|---|---:|---:|---:|
+| MCP and HTTP checks | 153/166 (8 were real bugs) | 166/166 | 164/166 (both Cloudflare, see below) |
+| Genie conversations, live model with fallbacks | 39/40 | 40/40 | 40/40 |
+| Genie conversations, no model | not run | 40/40 | not run |
 
-Of the other five misses, three were checks that asked for a dish the chosen city does not sell, and two were Cloudflare, in front of the live site, refusing text that looks like SQL. The bugs, now covered by `scenarios.test.js`:
+Of the other five misses in the first run, three were checks that asked for a dish the chosen city does not sell, and two were Cloudflare, in front of the live site, refusing text that looks like SQL. The bugs, now covered by `scenarios.test.js`:
 
 - A test token was refused when the profile had no budget, as in most supplied intents.
 - An allergen written as a phrase ("cashew nuts") only gave a warning instead of blocking dishes.
