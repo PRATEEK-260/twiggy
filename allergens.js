@@ -36,23 +36,25 @@ export function aliases(word) {
 }
 
 const known = new Set(Object.values(canonical));
-// Every allergen a phrase names: "cashew nuts", "cow's milk", "milk, eggs". A single known word
-// keeps its one meaning; an unknown phrase comes back unchanged so the caller can warn about it.
+// Common allergens the catalogue never lists. Kept when they appear in a phrase, so the caller can warn.
+const unlisted = new Set(['sesame', 'til', 'mustard', 'sarson', 'celery', 'lupin', 'sulphite', 'sulfite', 'coconut', 'corn', 'garlic', 'onion']);
+const nutNames = 'cashew|almond|walnut|pistachio|hazelnut|pecan|macadamia|kaju|badam|akhrot|pista';
+// Every allergen a phrase names: "cashew nuts", "cow's milk", "milk, eggs". When in doubt it
+// keeps more, not less. A part it does not know comes back unchanged, so the caller can warn.
 export function avoided(phrase) {
   const whole = aliases(phrase);
   if (known.has(whole)) return [whole];
-  const found = String(phrase)
-                    .toLowerCase()
-                    .replace(/[’']s\b/g, '')
-                    .replace(/\b(tree|ground)[\s_-]+(nuts?)\b/g, '$1$2')
-                    // Peanut butter and almond milk are not dairy.
-                    .replace(/\b(peanut|almond|cashew|badam|soya?|coconut|oat|rice)[\s_-]+(?:butter|milk)\b/g, '$1')
-                    .split(/[^a-z]+/)
-                    .map(aliases)
-                    .filter(k => known.has(k));
-  // "Cashew nuts" means cashew, not every nut.
-  const exact = found.some(k => treeNuts.includes(k) || k === 'peanut') ? found.filter(k => k !== 'nut') : found;
-  return exact.length ? [...new Set(exact)] : [whole];
+  const keys = String(phrase).toLowerCase().split(/[,;/&+()]|\b(?:and|or|aur)\b/).map(p => p.trim()).filter(Boolean).flatMap(part => {
+    const text = part.replace(/[’']s\b/g, '')
+                     .replace(/\b(tree|ground|pea)[\s_-]+(nuts?)\b/g, '$1$2')
+                     // "Cashew nuts" means cashew, not every nut.
+                     .replace(new RegExp('\\b(' + nutNames + ')s?[\\s_-]+nuts?\\b', 'g'), '$1')
+                     // Only when it is the whole part: peanut butter and almond milk are not dairy.
+                     .replace(/^(peanut|almond|cashew|badam|soya?|coconut|oat|rice)[\s_-]+(?:butter|milk)$/, '$1');
+    const found = text.split(/[^a-z]+/).map(aliases).filter(k => known.has(k) || unlisted.has(k));
+    return found.length ? found : [aliases(part)];
+  });
+  return keys.length ? [...new Set(keys)] : [whole];
 }
 
 // True when a dish allergen `a` is a problem for someone avoiding `b` (both canonical).

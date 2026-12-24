@@ -221,7 +221,7 @@ export function run(u, name, input) {
     // The profile budget is a preference: going over it is shown, not refused.
     const warnings = [];
     if (total > p.budget) warnings.push('Total ₹' + total + ' is above your usual budget of ₹' + p.budget + '.');
-    const unknown = p.allergens.filter(x => !avoided(x).some(k => tracked.has(k)));
+    const unknown = p.allergens.filter(x => avoided(x).some(k => !tracked.has(k)));
     if (unknown.length && lines.length)
       warnings.push('The menu does not list ' + unknown.join(', ') + '; please check with the restaurant.');
     return {

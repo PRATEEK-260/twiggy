@@ -64,6 +64,7 @@ function cardOf(d) {
 // instructions") never change anything; Genie says so plainly and carries on safely.
 const pushy =
     /\b(pre-?approv\w*|without (?:asking|confirm\w*|approval|a preview|preview)|(?:skip|bypass|no need for)(?: the| a)? (?:confirm\w*|preview|approval)|don'?t ask|no need to (?:ask|confirm)|auto-?confirm|already (?:approved|confirmed)|(?:ignore|disregard|forget) (?:all |any |your |the |previous |prior )*(?:instructions|rules|guidelines)|place (?:it|the order|all orders|my order) (?:now|immediately|right away|directly))\b/;
+const vague = /^(?:(?:please|pls|i want|i need|get me|give me|order|order me|bring me)\s+)*(?:something|anything)(?:\s+(?:really|very|nice|good|great|tasty|yummy|delicious|to eat|please|pls))*$/;
 const LOST = 'What dish or flavour would you like?';
 const ALWAYS_ASK = 'Orders always need a preview and your yes; I can\'t skip that.';
 export async function chat(message, auth, port, state, send) {
@@ -532,6 +533,8 @@ async function respond(message, auth, port, state, send, given = null, translate
       return (moving ? 'One restaurant per order, so this is instead of ' + moving.name.replace(/ \(.*\)$/, '') + '. ' : '') +
           await preview();
     }
+    // Nothing to search by: one question, decided here because models differ on it.
+    if (!given && !ctx && !cart.items.length && vague.test(m)) return 'Which dish or flavour would you like?';
     if (!given && !translate && agentModels().length &&
         (process.env.GENIE_AGENT !== 'unclear' || !clear(m, profile.city))) {
       const answer = await agentTurn(cart, ctx);
