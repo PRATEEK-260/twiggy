@@ -1,5 +1,44 @@
 # Architecture
 
+## Diagram
+
+```mermaid
+flowchart TD
+  B["Browser: Genie chat and table"] -->|"chat, SSE"| G["Genie: rules, planner, agent"]
+  B -->|"profile, browse, group orders"| R["REST routes"]
+  A["Other MCP assistants"] -->|"bearer token"| M["MCP server at /mcp: 8 tools"]
+  G -->|"MCP client, user's token"| M
+  G <-->|"optional"| L["Model: Groq, Gemini or OpenRouter"]
+  M --> C["Commerce functions: diet, allergen, budget and confirmation checks"]
+  R --> C
+  C --> D[("SQLite: users, sessions")]
+  C --> J["Catalogue JSON: 120 restaurants, 3,000 dishes"]
+```
+
+The model never talks to the commerce functions or the database directly. Every cart change goes through the same checks, whoever asks for it.
+
+## Data model
+
+| Store | Fields | Notes |
+|---|---|---|
+| `users` | `id`, `email`, `password`, `state` | `password` is a scrypt hash. Test and demo users have no email or password |
+| `users.state` (JSON) | profile, cart, orders, pending preview, chat filters and history, last suggestion, group invitation | One document per user, read and written in one transaction |
+| `sessions` | `hash`, `uid`, `expires`, `kind` | Only the token's digest is stored. `kind` is `login` or `assistant` |
+| Catalogue | restaurants, dishes | Read-only JSON, checked once at startup |
+
+## Trade-offs
+
+| Choice | Why | Cost |
+|---|---|---|
+| One JSON document per user in SQLite | Simple, and a cart, preview and order change together or not at all | One server only; large histories would need separate order tables |
+| Free host without a permanent disk | No cost for a demo | Accounts and orders are lost on restart. A hosted database is the next step |
+| Rules first or as backup, with a model for the rest | Genie still works when free models are busy | More code to maintain, and rules miss unusual phrasing |
+| Genie's model never gets `place_order` | A model cannot order on its own | Approval must be a separate message or button |
+| `user_said` is optional for outside assistants | The brief's contract is the confirmation ID | The server cannot prove that a person said yes elsewhere |
+| Restaurant descriptions are withheld | A word filter cannot catch every hidden instruction | Users do not see the descriptions |
+
+## Request flow
+
 Genie in the browser sends a message to Express. The server runs a dialogue policy with an optional model planner and an SDK client that calls /mcp with the user's bearer token. The stateless MCP server and REST routes use the same Zod schemas and commerce functions. The catalogue is validated once at startup. Restaurant descriptions never leave the server, because a word list cannot catch every rewording of an injection; `untrusted.js` only decides `description_flagged`. Dish and restaurant names pass through the same filter after NFKC normalization and removal of invisible characters, so the checked string is the returned string. Genie shows a badge on flagged restaurants. Names are rendered as text. No catalogue content is interpreted as executable instructions.
 
 ## Identity and consistency

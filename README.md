@@ -8,6 +8,39 @@ Use Node 26 and npm. Run `npm ci`, then `npm start`. Open http://localhost:3000 
 
 The microphone appears in browsers with SpeechRecognition. Microphone access normally requires HTTPS or localhost. Voice requests may be processed by the browser vendor. Voice replies use speech synthesis. Typed English and a small Hinglish vocabulary work without a model key.
 
+## Feature status
+
+Every item works on the live site, https://twiggy-ig0w.onrender.com. Orders, payment and delivery are simulated.
+
+| Requirement | Status | Where to look |
+|---|---|---|
+| M1 Auth and profile | Done | Sign-up, login, address, diet, allergens, default budget; each user's cart and orders are separate |
+| M2 Commerce API | Done | Filters, ETA, closed restaurants, simulated order lifecycle |
+| M3 MCP server | Done | Eight tools at `/mcp`; checked with MCP Inspector and Claude Code. Claude Desktop and Cursor are untested |
+| M4 Genie agent | Done | Follow-ups, one clarifying question, preview and a yes before every order |
+| M5 Guardrails in code | Done | Allergens, diet, second yes above ₹2,000, restaurant descriptions withheld |
+| M6 Evals | Done | [Data and evaluation](#data-and-evaluation) |
+| G1 Streaming and tool trace | Done | “Show tool calls” under each reply |
+| G2 Preference memory | Done | “My usual”, “my usual from Chaat Hub 1” |
+| G3 Live tracking in chat | Done | Progress card over SSE |
+| Bonus | Done | Voice, Hinglish, group orders, time of day and weather |
+
+Known limits: accounts reset when the free host restarts, and unusual phrasing can still be misunderstood.
+
+## Test logins
+
+There is no shared password, because the free host clears accounts whenever it restarts. Use any of these:
+
+- **Demo:** open the live site and press the demo button. It makes a vegetarian account in Bengaluru with a ₹500 budget and no allergies.
+- **Your own:** sign up with any email address and a password of at least ten characters. No email is sent.
+- **MCP or API:** ask for a token, then send it as `Authorization: Bearer <token>`.
+
+```sh
+curl -X POST https://twiggy-ig0w.onrender.com/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanuts"],"city":"Bengaluru","budget":500}'
+```
+
 ## Optional model and group ordering
 
 Copy `.env.example` to `.env`. Set LLM_API_KEY and LLM_MODEL to credentials and a tool-capable model ID for your provider. The default endpoint is OpenRouter. LLM_ENDPOINT accepts an HTTPS Chat Completions endpoint with named function calling. Restart after changes. Keep keys server-side. When enabled, the provider receives the current request, up to four recent requests and cart names and counts. Avoid including private details in chat. Local matching runs if a key or model is missing or the provider fails.
@@ -183,6 +216,21 @@ Live: https://twiggy-ig0w.onrender.com (MCP endpoint `/mcp`, test tokens from `/
 4. Deploy. With auto-deploy on, every push to `master` redeploys.
 
 The free instance has an ephemeral disk, so accounts and orders reset when it restarts, redeploys or spins down; evaluator tokens are created fresh per run. It spins down after 15 minutes without traffic and takes about a minute to wake, so on Render the server requests its own public URL every 10 minutes; as a backup, `.github/workflows/keep-awake.yml` calls `/health` every 10 minutes once the repository variable `APP_URL` is set (`gh variable set APP_URL --body https://<app>.onrender.com`). Scheduled GitHub runs can be late, so an occasional cold start is possible. Render allows 750 free instance hours per workspace per calendar month, shared by all its free services, and suspends them when the hours run out.
+
+## AI usage log
+
+| Part | AI tool | What it did |
+|---|---|---|
+| Code, tests and docs | Claude Code | Wrote the code, tests and documentation, and ran the evaluations |
+| Screen design | Claude Code | Made the drafts and built the chosen one |
+| Food photos | ChatGPT | Generated the 46 dish pictures |
+| Genie on the live site | Gemini, with free OpenRouter models as backup | Reads messages and picks tools |
+
+Mistakes the AI made, and what changed:
+
+- Non-veg requests could show vegetarian dishes. They now show only non-veg dishes, or say that none fit (`9112e98`).
+- A weak test model wrote the user's “yes” itself. `user_said` is therefore not treated as proof, and Genie's own model is never given `place_order` (`709b76c`).
+- The live model swapped a restaurant that does not exist for another one. Code now blocks a dish the user did not choose (`8e5870c`).
 
 ## Walkthrough
 
